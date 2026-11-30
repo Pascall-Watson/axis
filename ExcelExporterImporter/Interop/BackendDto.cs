@@ -39,43 +39,6 @@ namespace ExcelExporterImporter.Interop
     }
 
     /// <summary>
-    /// Describes a standards group that can be exported from any Revit document.
-    /// Returned by <see cref="ExcelExporterImporterInterop.GetExportableStandards"/>.
-    /// </summary>
-    public sealed class StandardInfo
-    {
-        internal StandardInfo(
-            string groupUniqueId,
-            string displayName,
-            bool isReadOnly,
-            IReadOnlyList<string> itemUniqueIds)
-        {
-            GroupUniqueId = groupUniqueId;
-            DisplayName = displayName;
-            IsReadOnly = isReadOnly;
-            ItemUniqueIds = itemUniqueIds;
-        }
-
-        /// <summary>The group-level GUID used as the key for export operations.</summary>
-        public string GroupUniqueId { get; }
-
-        /// <summary>Localised display name for this standards group.</summary>
-        public string DisplayName { get; }
-
-        /// <summary>
-        /// True when this group is export-only (Family Listing, Shared Parameters,
-        /// Project Parameters). Read-only groups cannot be imported back.
-        /// </summary>
-        public bool IsReadOnly { get; }
-
-        /// <summary>
-        /// Worksheet-level GUIDs written into cell A1 of exported sheets for this group.
-        /// Used during workbook inspection to identify matching sheets.
-        /// </summary>
-        public IReadOnlyList<string> ItemUniqueIds { get; }
-    }
-
-    /// <summary>
     /// Represents one worksheet found inside an import workbook.
     /// </summary>
     public sealed class ImportWorkbookItem
@@ -91,7 +54,7 @@ namespace ExcelExporterImporter.Interop
         /// <summary>The unique-id read from cell A1 of the worksheet.</summary>
         public string UniqueId { get; }
 
-        /// <summary>Display name (schedule name or standard name).</summary>
+        /// <summary>Display name of the schedule or worksheet.</summary>
         public string DisplayName { get; }
 
         /// <summary>True if this item can be imported into the target document.</summary>
@@ -122,7 +85,7 @@ namespace ExcelExporterImporter.Interop
 
         /// <summary>
         /// True if the workbook contains at least one sheet produced by this add-in
-        /// (a recognised schedule, standard, or legend sheet).
+        /// (a recognised schedule or legend sheet).
         /// </summary>
         public bool IsValidWorkbook { get; }
 
@@ -130,8 +93,8 @@ namespace ExcelExporterImporter.Interop
         public IReadOnlyList<ImportWorkbookItem> ImportableItems { get; }
 
         /// <summary>
-        /// Items that were recognised but cannot be imported: titleblock revision
-        /// schedules, material takeoffs, read-only standard types, or unrecognised sheets.
+        /// Items that cannot be imported: titleblock revision schedules,
+        /// material takeoffs, or unrecognised sheets.
         /// </summary>
         public IReadOnlyList<ImportWorkbookItem> ReadOnlyItems { get; }
     }
@@ -151,36 +114,9 @@ namespace ExcelExporterImporter.Interop
         /// </summary>
         public IList<string> ScheduleUniqueIds { get; set; }
 
-        /// <summary>
-        /// When true, uses data-only basic export mode (no colour coding).
-        /// When false (default), uses the full export with cell colouring and legend tab.
-        /// </summary>
-        public bool UseBasicMode { get; set; }
-
         public ExportSchedulesRequest()
         {
             ScheduleUniqueIds = new List<string>();
-        }
-    }
-
-    /// <summary>
-    /// Request to export standard groups to an Excel file.
-    /// Pass to <see cref="ExcelExporterImporterInterop.ExecuteExportStandards"/>.
-    /// </summary>
-    public sealed class ExportStandardsRequest
-    {
-        /// <summary>Absolute path of the output .xlsx file. Required.</summary>
-        public string OutputFilePath { get; set; }
-
-        /// <summary>
-        /// GroupUniqueIds (as returned by <see cref="StandardInfo.GroupUniqueId"/>) of
-        /// the standard groups to export. Required.
-        /// </summary>
-        public IList<string> StandardGroupUniqueIds { get; set; }
-
-        public ExportStandardsRequest()
-        {
-            StandardGroupUniqueIds = new List<string>();
         }
     }
 

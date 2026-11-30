@@ -67,12 +67,12 @@ class WorkflowService(object):
     def run_export_schedules(self, doc, output_path, selected_ids):
         request = self._export_schedules_request_type()
         request.OutputFilePath = output_path
-        request.UseBasicMode = False
         for unique_id in selected_ids:
             request.ScheduleUniqueIds.Add(unique_id)
 
         callback = self._build_progress_callback("schedule export")
-        return self._interop.ExecuteExportSchedules(doc, request, callback, CancellationToken.None)
+        cancellation_token = getattr(CancellationToken, "None")
+        return self._interop.ExecuteExportSchedules(doc, request, callback, cancellation_token)
 
     def run_import(self, doc, workbook_path, selected_ids):
         request = self._import_request_type()
@@ -81,7 +81,8 @@ class WorkflowService(object):
             request.ItemUniqueIds.Add(unique_id)
 
         callback = self._build_progress_callback("import")
-        return self._interop.ExecuteImport(doc, request, callback, CancellationToken.None)
+        cancellation_token = getattr(CancellationToken, "None")
+        return self._interop.ExecuteImport(doc, request, callback, cancellation_token)
 
     @staticmethod
     def format_summary(result, python_log_path, backend_log_path=None):

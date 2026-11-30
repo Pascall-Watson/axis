@@ -87,7 +87,7 @@ namespace ExcelExporterImporter.Common
                         var element = doc.GetElement((string) worksheet.Cells[rowIndex, 1].Value);
                         if (element != null)
                         {
-                            progress.SetStatus(
+                            progress?.SetStatus(
                                 string.Format(Resources.ImportingElement, element.Name, element.UniqueId));
                             //We recover the phase
                             var pElement = RevitUtilities.GetElementPhase(doc, element);
@@ -107,7 +107,7 @@ namespace ExcelExporterImporter.Common
                             }
                         }
 
-                        progress.Increment(1);
+                        progress?.Increment(1);
                     }
 
                     transaction.Commit();

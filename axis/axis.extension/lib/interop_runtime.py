@@ -81,7 +81,6 @@ def load_interop_or_alert(operation_logger=None):
     try:
         from ExcelExporterImporter.Interop import ExcelExporterImporterInterop
         from ExcelExporterImporter.Interop import ExportSchedulesRequest
-        from ExcelExporterImporter.Interop import ExportStandardsRequest
         from ExcelExporterImporter.Interop import ImportRequest
         from ExcelExporterImporter.Interop import ProgressInfo
 
@@ -94,7 +93,6 @@ def load_interop_or_alert(operation_logger=None):
             backend_log_path,
             ExcelExporterImporterInterop,
             ExportSchedulesRequest,
-            ExportStandardsRequest,
             ImportRequest,
             ProgressInfo,
         )

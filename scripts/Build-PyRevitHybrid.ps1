@@ -15,9 +15,9 @@ if ([string]::IsNullOrWhiteSpace($DependenciesRootBase)) {
     $DependenciesRootBase = Join-Path $repoRoot "dependencies"
 }
 
-# Map versions to their target frameworks
+# Map versions to their target frameworks (aligned with pyRevit 7)
 $versionInfo = @{
-    "2024" = @{ Framework = "net481" }
+    "2024" = @{ Framework = "net48" }
     "2025" = @{ Framework = "net8.0-windows" }
     "2026" = @{ Framework = "net8.0-windows" }
     "2027" = @{ Framework = "net10.0-windows" }
@@ -38,7 +38,7 @@ foreach ($version in $RevitVersions) {
     }
 
     $revitDependenciesRoot = Join-Path $DependenciesRootBase $version
-    $requiredDlls = @("RevitAPI.dll", "RevitAPIUI.dll", "AdWindows.dll")
+    $requiredDlls = @("RevitAPI.dll")
     $missingDlls = @($requiredDlls | Where-Object { !(Test-Path (Join-Path $revitDependenciesRoot $_)) })
     if ($missingDlls.Count -gt 0) {
         Write-Warning "Skipping Revit $version. Missing dependencies in ${revitDependenciesRoot}: $($missingDlls -join ', ')"
@@ -65,6 +65,9 @@ foreach ($version in $RevitVersions) {
         continue
     }
 
+    if (Test-Path $targetDir) {
+        Remove-Item -Path $targetDir -Recurse -Force
+    }
     New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
     Copy-Item -Path (Join-Path $sourceDir "*") -Destination $targetDir -Recurse -Force
     Write-Host "Staged Revit $version binaries to $targetDir" -ForegroundColor Green
