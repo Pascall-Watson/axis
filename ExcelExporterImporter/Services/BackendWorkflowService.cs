@@ -1,5 +1,4 @@
 using System;
-using System.Collections;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -44,62 +43,6 @@ namespace ExcelExporterImporter.Services
             return result;
         }
 
-        public IReadOnlyList<StandardInfo> GetExportableStandards()
-        {
-            return new List<StandardInfo>
-            {
-                new StandardInfo(
-                    Constants.StandardsGroupLineStylesUniqueId,
-                    Constants.StandardsLineStyles,
-                    isReadOnly: false,
-                    new List<string> { Constants.StandardsGroupItemLineStylesUniqueId }),
-
-                new StandardInfo(
-                    Constants.StandardsGroupObjectStylesUniqueId,
-                    Constants.StandardsObjectStyles,
-                    isReadOnly: false,
-                    new List<string>
-                    {
-                        Constants.StandardsGroupItemAnnotationObjectsUniqueId,
-                        Constants.StandardsGroupItemModelObjectsUniqueId,
-                        Constants.StandardsGroupItemAnalyticalModelObjectsUniqueId
-                    }),
-
-                new StandardInfo(
-                    Constants.StandardsGroupFamilyListingUniqueId,
-                    Constants.StandardsFamilyListing,
-                    isReadOnly: true,
-                    new List<string> { Constants.StandardsGroupItemFamilyListingUniqueId }),
-
-                new StandardInfo(
-                    Constants.StandardsGroupSharedParametersUniqueId,
-                    Constants.StandardsSharedParametersSettings,
-                    isReadOnly: true,
-                    new List<string>
-                    {
-                        Constants.StandardsGroupItemProjectSharedParametersSettingsUniqueId
-                    }),
-
-                new StandardInfo(
-                    Constants.StandardsGroupProjectParametersUniqueId,
-                    Constants.StandardsProjectParametersSettings,
-                    isReadOnly: true,
-                    new List<string>
-                    {
-                        Constants.StandardsGroupItemProjectParametersSettingsUniqueId
-                    }),
-
-                new StandardInfo(
-                    Constants.StandardsGroupProjectInformationUniqueId,
-                    Constants.StandardsProjectInformation,
-                    isReadOnly: false,
-                    new List<string>
-                    {
-                        Constants.StandardsGroupItemProjectInformationUniqueId
-                    })
-            };
-        }
-
         public ImportWorkbookInspection InspectImportWorkbook(Document document, string filePath)
         {
             if (document == null) throw new ArgumentNullException("document");
@@ -110,8 +53,6 @@ namespace ExcelExporterImporter.Services
             var isValid = false;
 
             var schedulesInModel = BuildScheduleLookup(document);
-            var knownStandards = BuildKnownStandardsLookup();
-            var readonlyStandardIds = BuildReadOnlyStandardIds();
 
             using (var package = new ExcelPackage(new FileInfo(filePath)))
             {
@@ -140,30 +81,13 @@ namespace ExcelExporterImporter.Services
                             importableItems.Add(new ImportWorkbookItem(uniqueId, schedule.Name, canImport: true));
                         }
                     }
-                    else if (knownStandards.ContainsKey(uniqueId))
-                    {
-                        isValid = true;
-                        var displayName = knownStandards[uniqueId];
-                        if (readonlyStandardIds.Contains(uniqueId))
-                        {
-                            readOnlyItems.Add(new ImportWorkbookItem(
-                                uniqueId,
-                                displayName,
-                                canImport: false,
-                                reason: "This standard type is export-only and cannot be imported."));
-                        }
-                        else
-                        {
-                            importableItems.Add(new ImportWorkbookItem(uniqueId, displayName, canImport: true));
-                        }
-                    }
                     else
                     {
                         readOnlyItems.Add(new ImportWorkbookItem(
                             worksheet.Name,
                             worksheet.Name,
                             canImport: false,
-                            reason: "Sheet was not recognised as a known schedule or standard."));
+                            reason: "Sheet was not recognised as a known schedule."));
                     }
                 }
             }
@@ -184,66 +108,14 @@ namespace ExcelExporterImporter.Services
 
             return result;
         }
-
-        internal Dictionary<string, string> BuildKnownStandardsLookup()
-        {
-            return new Dictionary<string, string>
-            {
-                { Constants.StandardsGroupItemLineStylesUniqueId, Constants.StandardsLineStyles },
-                { Constants.StandardsGroupItemAnnotationObjectsUniqueId, Constants.StandardsAnnotationObjects },
-                { Constants.StandardsGroupItemModelObjectsUniqueId, Constants.StandardsModelObjects },
-                {
-                    Constants.StandardsGroupItemAnalyticalModelObjectsUniqueId,
-                    Constants.StandardsAnalyticalModelObjects
-                },
-                { Constants.StandardsGroupItemSheetListingUniqueId, Constants.StandardsSheetListing },
-                { Constants.StandardsGroupItemViewListingUniqueId, Constants.StandardsViewListing },
-                { Constants.StandardsGroupItemProjectInformationUniqueId, Constants.StandardsProjectInformation },
-                { Constants.StandardsGroupItemMaterialsUniqueId, Constants.StandardsMaterials },
-                {
-                    Constants.StandardsGroupItemProjectParametersSettingsUniqueId,
-                    Constants.StandardsProjectParameters
-                },
-                {
-                    Constants.StandardsGroupItemProjectSharedParametersSettingsUniqueId,
-                    Constants.StandardsProjectSharedParameters
-                },
-                { Constants.StandardsGroupItemFamilyListingUniqueId, Constants.StandardsFamilyListing }
-            };
-        }
-
-        internal HashSet<string> BuildReadOnlyStandardIds()
-        {
-            return new HashSet<string>
-            {
-                Constants.StandardsGroupItemFamilyListingUniqueId,
-                Constants.StandardsGroupItemProjectSharedParametersSettingsUniqueId,
-                Constants.StandardsGroupItemProjectParametersSettingsUniqueId
-            };
-        }
     }
 
     public class BackendWorkflowService
     {
         private const int ImportWorksheetOverheadUnits = 10;
         private const int ScheduleImportFirstDataRow = 5;
-        private const int StandardImportFirstDataRow = 4;
 
         private readonly DocumentInventoryService inventoryService = new DocumentInventoryService();
-
-        public IReadOnlyList<FileInfo> GetExistingFiles(IEnumerable<string> filePaths)
-        {
-            if (filePaths == null)
-                return new List<FileInfo>();
-
-            return filePaths
-                .Where(path => !string.IsNullOrEmpty(path))
-                .Select(path => new FileInfo(path))
-                .Where(fileInfo => fileInfo.Exists)
-                .GroupBy(fileInfo => fileInfo.FullName, StringComparer.OrdinalIgnoreCase)
-                .Select(group => group.First())
-                .ToList();
-        }
 
         public ParametersSettings LoadParametersSettings()
         {
@@ -274,11 +146,6 @@ namespace ExcelExporterImporter.Services
             return Math.Max((request?.ScheduleUniqueIds?.Count ?? 0) * 10, 1);
         }
 
-        public int EstimateStandardsExportProgressMaximum(ExportStandardsRequest request)
-        {
-            return Math.Max((request?.StandardGroupUniqueIds?.Count ?? 0) * 15, 1);
-        }
-
         public int EstimateImportProgressMaximum(ImportRequest request)
         {
             if (request == null || string.IsNullOrEmpty(request.WorkbookFilePath) || request.ItemUniqueIds == null)
@@ -300,8 +167,7 @@ namespace ExcelExporterImporter.Services
             Document document,
             ExportSchedulesRequest request,
             CancellationToken cancellationToken,
-            Progress progress,
-            bool addLegendPerSchedule = false)
+            Progress progress)
         {
             if (document == null) throw new ArgumentNullException("document");
             if (request == null) throw new ArgumentNullException("request");
@@ -313,7 +179,7 @@ namespace ExcelExporterImporter.Services
             EnsureParentDirectoryExists(request.OutputFilePath);
 
             var schedulesInModel = inventoryService.BuildScheduleLookup(document);
-            var parametersSettings = request.UseBasicMode ? null : LoadParametersSettings();
+            var parametersSettings = LoadParametersSettings();
             var errors = new List<string>();
             var warnings = new List<string>();
             var requestedCount = request.ScheduleUniqueIds.Count;
@@ -349,19 +215,7 @@ namespace ExcelExporterImporter.Services
                     try
                     {
                         var worksheet = package.Workbook.Worksheets.Add(worksheetName);
-                        if (request.UseBasicMode)
-                            scheduleExporter.ExportViewScheduleBasic(schedule, worksheet);
-                        else
-                            scheduleExporter.ExportViewSchedule(document, schedule, worksheet, parametersSettings);
-
-                        if (!request.UseBasicMode && addLegendPerSchedule)
-                        {
-                            var legendName = SanitizeWorksheetName(Resources.clLegend, worksheetNames);
-                            worksheetNames.Add(legendName);
-                            var legendWorksheet = package.Workbook.Worksheets.Add(legendName);
-                            ColorLegend.Add(legendWorksheet);
-                        }
-
+                        scheduleExporter.ExportViewSchedule(document, schedule, worksheet, parametersSettings);
                         succeededCount++;
                     }
                     catch (Exception ex)
@@ -381,7 +235,7 @@ namespace ExcelExporterImporter.Services
                     Increment(progress, 5);
                 }
 
-                if (!request.UseBasicMode && !addLegendPerSchedule && !cancellationToken.IsCancellationRequested)
+                if (!cancellationToken.IsCancellationRequested)
                 {
                     var legendName = SanitizeWorksheetName(Resources.clLegend, worksheetNames);
                     worksheetNames.Add(legendName);
@@ -392,72 +246,7 @@ namespace ExcelExporterImporter.Services
                 package.Save();
             }
 
-            if (request.UseBasicMode)
-                warnings.Add("Basic mode export omits color coding and legend sheets by design.");
-
             return CompleteResult(requestedCount, succeededCount, skippedCount, errors, warnings);
-        }
-
-        public OperationResult ExecuteExportStandards(
-            Document document,
-            ExportStandardsRequest request,
-            CancellationToken cancellationToken,
-            Progress progress)
-        {
-            if (document == null) throw new ArgumentNullException("document");
-            if (request == null) throw new ArgumentNullException("request");
-            if (string.IsNullOrEmpty(request.OutputFilePath))
-                return Fail("OutputFilePath must be set.", request.StandardGroupUniqueIds == null ? 0 : request.StandardGroupUniqueIds.Count);
-            if (request.StandardGroupUniqueIds == null || request.StandardGroupUniqueIds.Count == 0)
-                return Fail("No standard groups selected for export.", 0);
-
-            EnsureParentDirectoryExists(request.OutputFilePath);
-
-            var parametersSettings = LoadParametersSettings();
-            var errors = new List<string>();
-            var warnings = new List<string>();
-            var requestedCount = request.StandardGroupUniqueIds.Count;
-            var succeededCount = 0;
-            var standardsExporter = new StandardsExporter(cancellationToken);
-
-            using (var package = new ExcelPackage(new FileInfo(request.OutputFilePath)))
-            {
-                foreach (var standardGroupId in request.StandardGroupUniqueIds)
-                {
-                    if (cancellationToken.IsCancellationRequested)
-                        return OperationResult.Cancelled;
-
-                    Increment(progress, 5);
-                    SetStatus(progress, string.Format(Resources.Exporting, standardGroupId));
-
-                    try
-                    {
-                        standardsExporter.ExportStandard(standardGroupId, document, package.Workbook, parametersSettings);
-                        succeededCount++;
-                    }
-                    catch (Exception ex)
-                    {
-                        errors.Add("Error exporting standard '" + standardGroupId + "': " + ex.Message);
-                        SupportLog.Error(
-                            "standards-export-item-failed",
-                            ex,
-                            new Dictionary<string, object>
-                            {
-                                { "standardGroupId", standardGroupId },
-                                { "targetPath", request.OutputFilePath },
-                            });
-                    }
-
-                    Increment(progress, 10);
-                }
-
-                package.Save();
-            }
-
-            if (request.StandardGroupUniqueIds.Count != succeededCount && errors.Count == 0)
-                warnings.Add("One or more standards groups were skipped without a reported backend error.");
-
-            return CompleteResult(requestedCount, succeededCount, 0, errors, warnings);
         }
 
         public OperationResult ExecuteImport(
@@ -481,7 +270,6 @@ namespace ExcelExporterImporter.Services
 
             var parametersSettings = LoadParametersSettings();
             var schedulesInModel = inventoryService.BuildScheduleLookup(document);
-            var knownStandards = inventoryService.BuildKnownStandardsLookup();
             var requestedIds = new HashSet<string>(request.ItemUniqueIds);
             var errors = new List<string>();
             var warnings = new List<string>();
@@ -505,7 +293,6 @@ namespace ExcelExporterImporter.Services
                 }
 
                 var scheduleImporter = new ScheduleImporter(cancellationToken);
-                var standardsImporter = new StandardsImporter(cancellationToken);
 
                 foreach (var worksheet in selectedWorksheets)
                 {
@@ -539,30 +326,6 @@ namespace ExcelExporterImporter.Services
 
                         Increment(progress, 5);
                     }
-                    else if (knownStandards.ContainsKey(uniqueId))
-                    {
-                        Increment(progress, 5);
-                        try
-                        {
-                            ImportStandard(uniqueId, standardsImporter, document, worksheet, progress, parametersSettings);
-                            succeededCount++;
-                        }
-                        catch (Exception ex)
-                        {
-                            errors.Add(string.Format(Resources.Standard, knownStandards[uniqueId], ex.Message));
-                            SupportLog.Error(
-                                "standard-import-item-failed",
-                                ex,
-                                new Dictionary<string, object>
-                                {
-                                    { "standardUniqueId", uniqueId },
-                                    { "standardName", knownStandards[uniqueId] },
-                                    { "workbookPath", request.WorkbookFilePath },
-                                });
-                        }
-
-                        Increment(progress, 5);
-                    }
                     else
                     {
                         skippedCount++;
@@ -582,21 +345,16 @@ namespace ExcelExporterImporter.Services
             return new CallbackProgress(callback, maxValue);
         }
 
-        private int GetImportWorkUnits(ExcelWorksheet worksheet)
+        private static int GetImportWorkUnits(ExcelWorksheet worksheet)
         {
             if (worksheet == null || worksheet.Dimension == null)
                 return 0;
 
-            var uniqueId = Convert.ToString(worksheet.Cells[1, 1].Value);
-            var firstDataRow = inventoryService.BuildKnownStandardsLookup().ContainsKey(uniqueId)
-                ? StandardImportFirstDataRow
-                : ScheduleImportFirstDataRow;
-
-            if (worksheet.Dimension.Rows < firstDataRow)
+            if (worksheet.Dimension.Rows < ScheduleImportFirstDataRow)
                 return 0;
 
             var count = 0;
-            for (var rowIndex = firstDataRow; rowIndex <= worksheet.Dimension.Rows; rowIndex++)
+            for (var rowIndex = ScheduleImportFirstDataRow; rowIndex <= worksheet.Dimension.Rows; rowIndex++)
             {
                 if (!string.IsNullOrEmpty(Convert.ToString(worksheet.Cells[rowIndex, 1].Value)))
                     count++;
@@ -666,69 +424,6 @@ namespace ExcelExporterImporter.Services
             }
 
             return name;
-        }
-
-        private static void ImportStandard(
-            string uniqueId,
-            StandardsImporter standardsImporter,
-            Document document,
-            ExcelWorksheet worksheet,
-            Progress progress,
-            ParametersSettings parametersSettings)
-        {
-            switch (uniqueId)
-            {
-                case Constants.StandardsGroupItemLineStylesUniqueId:
-                    standardsImporter.ImportLineStyles(document, worksheet, progress);
-                    break;
-                case Constants.StandardsGroupItemAnnotationObjectsUniqueId:
-                    standardsImporter.ImportAnnotationObjects(document, worksheet, progress);
-                    break;
-                case Constants.StandardsGroupItemModelObjectsUniqueId:
-                    standardsImporter.ImportModelObjects(document, worksheet, progress);
-                    break;
-                case Constants.StandardsGroupItemAnalyticalModelObjectsUniqueId:
-                    standardsImporter.ImportAnalyticalModelObjects(document, worksheet, progress);
-                    break;
-                case Constants.StandardsGroupItemProjectInformationUniqueId:
-                    standardsImporter.ImportProjectInformation(document, worksheet, progress, parametersSettings);
-                    break;
-                case Constants.StandardsGroupItemFamilyListingUniqueId:
-                case Constants.StandardsGroupItemProjectSharedParametersSettingsUniqueId:
-                case Constants.StandardsGroupItemProjectParametersSettingsUniqueId:
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException("uniqueId", uniqueId + " " + Resources.IsNotKnownStandardGuid);
-            }
-        }
-
-        private sealed class CallbackProgress : Progress
-        {
-            private readonly Action<ProgressInfo> callback;
-            private readonly int maxValue;
-            private int currentValue;
-
-            public CallbackProgress(Action<ProgressInfo> callback, int maxValue)
-            {
-                this.callback = callback;
-                this.maxValue = maxValue > 0 ? maxValue : 1;
-            }
-
-            public override void Increment(int value)
-            {
-                currentValue = Math.Min(currentValue + value, maxValue);
-                Report(null);
-            }
-
-            public override void SetStatus(string status)
-            {
-                Report(status);
-            }
-
-            private void Report(string status)
-            {
-                callback(new ProgressInfo(status, currentValue, maxValue));
-            }
         }
     }
 }

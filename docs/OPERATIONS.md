@@ -46,10 +46,10 @@ The log format is `key="value"`. Search for `operationId="..."` first, then revi
 
 1. Rebuild with `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release`.
 2. Confirm the matching staged DLL exists under the extension `bin` folder for the active Revit version:
-   - `Revit2024/net481/ExcelExporterImporter.dll`
-   - `Revit2025/net8.0-windows/ExcelExporterImporter.dll`
-   - `Revit2026/net8.0-windows/ExcelExporterImporter.dll`
-   - `Revit2027/net10.0-windows/ExcelExporterImporter.dll`
+   - `Revit2024/ExcelExporterImporter.2024.dll`
+   - `Revit2025/ExcelExporterImporter.2025.dll`
+   - `Revit2026/ExcelExporterImporter.2026.dll`
+   - `Revit2027/ExcelExporterImporter.2027.dll`
 3. Reload pyRevit.
 4. If the issue persists, collect `python-ui.log` and confirm the searched paths in the alert match the expected staged payload.
 

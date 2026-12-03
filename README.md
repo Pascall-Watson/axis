@@ -39,28 +39,23 @@ Sprint 2 adds a clean, WPF-free backend API in
 Python scripts can call these methods directly via `pythonnet` / `clr.AddReference`
 without needing window handles, dialog types, or any WPF assembly.
 
-### New public types (`ExcelExporterImporter.Interop` namespace)
+### Public types (`ExcelExporterImporter.Interop` namespace)
 
 | Type | Purpose |
 | --- | --- |
 | `ScheduleInfo` | Describes a schedule returned by `GetExportableSchedules` |
-| `StandardInfo` | Describes an exportable standard group returned by `GetExportableStandards` |
 | `ImportWorkbookItem` | One worksheet in an import workbook (importable or read-only) |
 | `ImportWorkbookInspection` | Result of `InspectImportWorkbook` |
 | `ExportSchedulesRequest` | Input for `ExecuteExportSchedules` |
-| `ExportStandardsRequest` | Input for `ExecuteExportStandards` |
 | `ImportRequest` | Input for `ExecuteImport` |
 | `OperationResult` | Result returned by all Execute* methods |
 | `ProgressInfo` | Progress notification passed to the `onProgress` callback |
 
-### New service methods on `ExcelExporterImporterInterop`
+### Service methods on `ExcelExporterImporterInterop`
 
 ```csharp
 // Returns all non-titleblock schedules in the document.
 IReadOnlyList<ScheduleInfo> GetExportableSchedules(Document document)
-
-// Returns the fixed list of exportable standard groups.
-IReadOnlyList<StandardInfo> GetExportableStandards()
 
 // Opens a workbook read-only and reports which items can be imported.
 ImportWorkbookInspection InspectImportWorkbook(Document document, string filePath)
@@ -72,23 +67,13 @@ OperationResult ExecuteExportSchedules(
     Action<ProgressInfo> onProgress,       // pass null to ignore progress
     CancellationToken cancellationToken)
 
-// Exports standard groups to an Excel file without showing dialogs.
-OperationResult ExecuteExportStandards(
-    Document document,
-    ExportStandardsRequest request,
-    Action<ProgressInfo> onProgress,
-    CancellationToken cancellationToken)
-
-// Imports selected items from a workbook without showing dialogs.
+// Imports selected schedule sheets from a workbook without showing dialogs.
 OperationResult ExecuteImport(
     Document document,
     ImportRequest request,
     Action<ProgressInfo> onProgress,
     CancellationToken cancellationToken)
 ```
-
-The existing `ShowMainWindow(document)` / `ShowMainWindow(document, ownerHandle)` methods
-remain available for internal diagnostics and compatibility paths, but no dedicated pyRevit button is shipped for direct WPF launch.
 
 ### Calling the backend from Python (example)
 
@@ -113,27 +98,22 @@ request.ScheduleUniqueIds.Add(schedules[0].UniqueId)
 request.ScheduleUniqueIds.Add(schedules[1].UniqueId)
 
 result = ExcelExporterImporterInterop.ExecuteExportSchedules(
-    doc, request, None, CancellationToken.None
+    doc, request, None, getattr(CancellationToken, "None")
 )
 if not result.Success:
     for err in result.Errors:
         print("ERROR:", err)
 ```
 
-### `StandardInfo.IsReadOnly` flag
-
-Three standard groups are **export-only** and cannot be imported back:
-
-- Family Listing
-- Shared Parameters Settings
-- Project Parameters Settings
-
-`GetExportableStandards()` returns them with `IsReadOnly = True`. They will also appear
-in `ImportWorkbookInspection.ReadOnlyItems` when found in a workbook.
-
 ---
 
 ### Build and stage for pyRevit
+
+Target frameworks are aligned with pyRevit 7:
+
+- Revit 2024: `net48`
+- Revit 2025 / 2026: `net8.0-windows`
+- Revit 2027: `net10.0-windows`
 
 ```powershell
 ./scripts/Build-PyRevitHybrid.ps1 -Configuration Release
@@ -148,9 +128,9 @@ If your dependency binaries are in a custom location:
 What the staging script does:
 
 1. Builds the version-specific project (`ExcelExporterImporter.<version>.csproj`) for each requested Revit version.
-2. Uses API dependency binaries from the repo `dependencies/<version>` folder.
+2. Uses `RevitAPI.dll` from the repo `dependencies/<version>` folder.
 3. Does not generate or deploy `.addin` manifests.
-4. Copies the build output into `axis/axis.extension/bin/Revit20xx`.
+4. Cleans and copies the build output into `axis/axis.extension/bin/Revit20xx`.
 
 To stage only one supported Revit version:
 
@@ -168,15 +148,14 @@ Use this sequence when validating the pyRevit-only launcher.
 1. From the repo root, back up the current staged payloads if you already have validated binaries under `axis/axis.extension/bin/Revit2024`, `axis/axis.extension/bin/Revit2025`, `axis/axis.extension/bin/Revit2026`, or `axis/axis.extension/bin/Revit2027`.
 2. Run the staging script from PowerShell.
 3. Confirm the staged DLL exists for each target version:
-    - `axis/axis.extension/bin/Revit2024/net481/ExcelExporterImporter.dll`
-    - `axis/axis.extension/bin/Revit2025/net8.0-windows/ExcelExporterImporter.dll`
-    - `axis/axis.extension/bin/Revit2026/net8.0-windows/ExcelExporterImporter.dll`
-    - `axis/axis.extension/bin/Revit2027/net10.0-windows/ExcelExporterImporter.dll`
+    - `axis/axis.extension/bin/Revit2024/ExcelExporterImporter.2024.dll`
+    - `axis/axis.extension/bin/Revit2025/ExcelExporterImporter.2025.dll`
+    - `axis/axis.extension/bin/Revit2026/ExcelExporterImporter.2026.dll`
+    - `axis/axis.extension/bin/Revit2027/ExcelExporterImporter.2027.dll`
 4. Register the repo `axis` folder as a pyRevit extension source if it is not already registered.
 5. Reload pyRevit.
-6. Open Revit 2024, Revit 2025, Revit 2026, or Revit 2027 and run `Excel Tools > Excel Exporter > Excel Exporter Importer`.
+6. Open Revit 2024, Revit 2025, Revit 2026, or Revit 2027 and run the pyRevit command.
 7. Confirm the Python workflow opens and you can choose Export Schedules or Import Workbook.
-8. Confirm there is no legacy WPF fallback button exposed in the extension UI.
 
 ### Rollback
 
@@ -225,9 +204,7 @@ Run these checks before widening rollout beyond a pilot group:
 
 ## Description
 
-The Revit add-in Import-Export Excel 2015-2021 allows you to facilitate the management of your data in your digital models by processing it outside of Revit. First, you must export your schedule to an Excel file via the add-in, which allows you to modify your data directly in Excel (or other compatible spreadsheets). Once your information has been modified, all you have to do is import your Excel file via the add-in and your Revit schedule will automatically update with the new data. With this tool, you can ease the data management process by delegating tasks related to the information of digital models to all team members who do not have a Revit license.
-
-As of version 20.1.0.0, a new feature has been added allowing you to export to an Excel file while respecting the layout of the schedule, for viewing purposes only.
+Axis allows you to manage Revit schedule data outside of Revit. Export schedules to an Excel workbook, modify writable values in Excel (or other compatible spreadsheets), and import the workbook back into Revit to update the model.
 
 ## Addin limitations
 

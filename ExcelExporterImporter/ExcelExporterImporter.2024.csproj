@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <RevitYear>2024</RevitYear>
-    <TargetFramework>net481</TargetFramework>
+    <TargetFramework>net48</TargetFramework>
   </PropertyGroup>
 
   <Import Project="ExcelExporterImporter.paths.csproj" />

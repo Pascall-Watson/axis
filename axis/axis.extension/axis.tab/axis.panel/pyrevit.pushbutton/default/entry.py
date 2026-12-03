@@ -143,7 +143,6 @@ def _run_export_schedules(doc, service, vm, operation_logger):
         documentTitle=doc.Title,
         outputPath=vm.ExportPath,
         requestedCount=len(selected_schedules),
-        useBasicMode=False,
     )
     result = service.run_export_schedules(doc, vm.ExportPath, [item.UniqueId for item in selected_schedules])
 
@@ -271,7 +270,6 @@ def main():
         backend_log_path,
         interop,
         export_schedules_request_type,
-        _export_standards_request_type,
         import_request_type,
         progress_info_type,
     ) = loaded

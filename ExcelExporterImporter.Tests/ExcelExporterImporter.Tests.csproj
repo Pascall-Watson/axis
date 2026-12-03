@@ -23,5 +23,6 @@
   <ItemGroup>
     <Compile Include="..\ExcelExporterImporter\Support\LogMessageFormatter.cs" Link="Support\LogMessageFormatter.cs" />
     <Compile Include="..\ExcelExporterImporter\Interop\BackendDto.cs" Link="Interop\BackendDto.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\Progress.cs" Link="Common\Progress.cs" />
   </ItemGroup>
 </Project>

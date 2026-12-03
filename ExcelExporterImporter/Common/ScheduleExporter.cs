@@ -31,60 +31,6 @@ namespace ExcelExporterImporter.Common
         }
 
         /// <summary>
-        ///     Function which allows to export the nomenclature as it is in revit
-        /// </summary>
-        /// <param name="schedule">Schedule information</param>
-        /// <param name="worksheet">Excel file</param>
-        /// <returns></returns>
-        public void ExportViewScheduleBasic(ViewSchedule schedule, ExcelWorksheet worksheet)
-        {
-            var dt = new DataTable();
-            //Definition of columns
-            var fieldsCount = schedule.Definition.GetFieldCount();
-            for (var fieldIndex = 0; fieldIndex < fieldsCount; fieldIndex++)
-            {
-                var field = schedule.Definition.GetField(fieldIndex);
-                if (field.IsHidden) continue;
-                var fieldType = typeof(string);
-                var columnName = field.ColumnHeading;
-                var i = 1;
-                while (dt.Columns.Contains(columnName))
-                {
-                    columnName = $"{field.GetName()}({i})";
-                    i++;
-                }
-
-                dt.Columns.Add(columnName, fieldType);
-            }
-
-            //Content display
-            var viewSchedule = schedule;
-            var table = viewSchedule.GetTableData();
-            var section = table.GetSectionData(SectionType.Body);
-            var nRows = section.NumberOfRows;
-            var nColumns = section.NumberOfColumns;
-            if (nRows > 1)
-                //Starts at 1 so as not to display the header
-                for (var i = 1; i < nRows; i++)
-                {
-                    var data = dt.NewRow();
-                    for (var j = 0; j < nColumns; j++)
-                    {
-                        object val = viewSchedule.GetCellText(SectionType.Body, i, j);
-                        if (val.ToString() != "") data[j] = val;
-                    }
-
-                    dt.Rows.Add(data);
-                }
-
-            if (dt.Rows.Count > 0)
-            {
-                worksheet.Cells.LoadFromDataTable(dt, true);
-                RevitUtilities.AutoFitAllCol(worksheet);
-            }
-        }
-
-        /// <summary>
         ///     Export a schedule to an Excel file
         /// </summary>
         /// <param name="doc">Document</param>
