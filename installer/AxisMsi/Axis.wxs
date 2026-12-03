@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Axis.wxs
+  Per-machine x64 installer for Pascall-Watson Axis.
+
+  Install layout (per-machine, x64):
+    C:\Program Files\Pascall-Watson\Axis\
+      manifest.json
+      Defaults\
+        ParametersSettings.xml
+      Bin\
+        Revit2024\
+        Revit2025\
+        Revit2026\
+        Revit2027\
+
+  Machine-wide IT config/asset roots (preserved on upgrade and uninstall):
+    C:\ProgramData\Pascall-Watson\Axis\
+      Resources\
+      Logs\
+
+  Discovery Registry (64-bit hive):
+    HKLM\SOFTWARE\Pascall-Watson\Axis
+      InstallPath (REG_SZ)
+      Version     (REG_SZ)
+      BuildId     (REG_SZ)
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package Name="Pascall-Watson Axis"
+           Manufacturer="Pascall-Watson"
+           Version="$(var.InstallerVersion)"
+           UpgradeCode="{284B4361-8575-4B9A-BCE4-F29B0B89A8CA}"
+           Scope="perMachine"
+           InstallerVersion="500"
+           Compressed="yes">
+
+    <MajorUpgrade Schedule="afterInstallValidate"
+                  AllowDowngrades="no"
+                  AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Pascall-Watson Axis is already installed." />
+
+    <MediaTemplate CabinetTemplate="AxisPayload{0}.cab" EmbedCab="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="PW_ProgramFiles" Name="Pascall-Watson">
+        <Directory Id="AxisInstallDir" Name="Axis">
+          <Directory Id="AxisDefaultsDir" Name="Defaults" />
+          <Directory Id="AxisBinDir" Name="Bin" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="CommonAppDataFolder">
+      <Directory Id="PW_ProgramData" Name="Pascall-Watson">
+        <Directory Id="AxisProgramDataDir" Name="Axis">
+          <Directory Id="AxisResourcesDir" Name="Resources" />
+          <Directory Id="AxisLogsDir" Name="Logs" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <ComponentGroup Id="AxisCoreComponents">
+      <Component Id="AxisManifestAndRegistry"
+                 Directory="AxisInstallDir"
+                 Guid="{65CF2CA7-18EB-4525-936F-0F6B7928BCA2}"
+                 Bitness="always64">
+        <File Id="AxisManifestJson"
+              Source="$(var.AxisStagingRoot)\manifest.json"
+              KeyPath="yes" />
+        <RegistryKey Root="HKLM" Key="SOFTWARE\Pascall-Watson\Axis">
+          <RegistryValue Name="InstallPath" Type="string" Value="[AxisInstallDir]" />
+          <RegistryValue Name="Version" Type="string" Value="$(var.InstallerVersion)" />
+          <RegistryValue Name="BuildId" Type="string" Value="$(var.BuildId)" />
+        </RegistryKey>
+      </Component>
+
+      <Component Id="AxisDefaultsXml"
+                 Directory="AxisDefaultsDir"
+                 Guid="{DB008682-4739-482A-9DE8-2E1016DE8C91}"
+                 Bitness="always64">
+        <File Id="ParametersSettingsXml"
+              Source="$(var.AxisStagingRoot)\Defaults\ParametersSettings.xml"
+              KeyPath="yes" />
+      </Component>
+
+      <Component Id="AxisProgramDataResources"
+                 Directory="AxisResourcesDir"
+                 Guid="{71559F01-A201-45EE-A0B1-89E1BA4CC8C8}"
+                 Bitness="always64"
+                 Permanent="yes">
+        <CreateFolder />
+      </Component>
+
+      <Component Id="AxisProgramDataLogs"
+                 Directory="AxisLogsDir"
+                 Guid="{726CA499-F1BC-428B-9AC2-1AEEB4992B63}"
+                 Bitness="always64"
+                 Permanent="yes">
+        <CreateFolder />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="ProductFeature" Title="Pascall-Watson Axis" Level="1">
+      <ComponentGroupRef Id="AxisCoreComponents" />
+      <ComponentGroupRef Id="AxisBinPayloadFiles" />
+    </Feature>
+
+  </Package>
+</Wix>

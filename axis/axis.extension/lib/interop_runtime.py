@@ -47,8 +47,8 @@ def show_error(
         [
             "",
             "Next steps:",
-            "1. Run .\\scripts\\Build-PyRevitHybrid.ps1 -Configuration Release from the repo root.",
-            "2. Confirm the matching Revit20xx folder under axis\\axis.extension\\bin contains ExcelExporterImporter.dll.",
+            "1. Install Pascall-Watson Axis via Company Portal / IT Service Desk (C:\\Program Files\\Pascall-Watson\\Axis).",
+            "2. For local development, run .\\scripts\\Build-PyRevitHybrid.ps1 -Configuration Release or set PW_AXIS_HOME.",
             "3. Reload pyRevit and try again.",
         ]
     )

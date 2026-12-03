@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="log4net" Version="3.3.0" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
@@ -21,7 +22,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\ExcelExporterImporter\Configuration\AxisPaths.cs" Link="Configuration\AxisPaths.cs" />
+    <Compile Include="..\ExcelExporterImporter\Configuration\AxisConfigStore.cs" Link="Configuration\AxisConfigStore.cs" />
+    <Compile Include="..\ExcelExporterImporter\Configuration\ParametersSettingsResolver.cs" Link="Configuration\ParametersSettingsResolver.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\ParametersSettings.cs" Link="Common\ParametersSettings.cs" />
     <Compile Include="..\ExcelExporterImporter\Support\LogMessageFormatter.cs" Link="Support\LogMessageFormatter.cs" />
+    <Compile Include="..\ExcelExporterImporter\Support\SupportLog.cs" Link="Support\SupportLog.cs" />
     <Compile Include="..\ExcelExporterImporter\Interop\BackendDto.cs" Link="Interop\BackendDto.cs" />
     <Compile Include="..\ExcelExporterImporter\Common\Progress.cs" Link="Common\Progress.cs" />
   </ItemGroup>

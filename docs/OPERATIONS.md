@@ -26,10 +26,12 @@ Rollback is file-based and does not require code changes.
 
 ## Log collection
 
-Collect both log files from `%APPDATA%\Pascall-Watson\Axis`.
+Collect both log files from `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs` (or the directory configured via `PW_AXIS_LOG_DIR`).
 
-1. `python-ui.log`
-2. `backend.log`
+1. `axis-ui.log`
+2. `axis-backend.log`
+
+*(Legacy pre-standardisation logs may still exist in `%APPDATA%\Pascall-Watson\Axis\` as `python-ui.log` / `backend.log`; Axis leaves them untouched and logs a one-time notice.)*
 
 Ask the user for:
 
@@ -38,20 +40,20 @@ Ask the user for:
 3. The operation ID shown in the result dialog or error alert.
 4. The workbook path or export target path involved.
 
-The log format is `key="value"`. Search for `operationId="..."` first, then review adjacent `event="..."` lines.
+The log line format is `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [Component] key="value" ...`. Search for `operationId="..."` first, then review adjacent `event="..."` lines.
 
 ## Troubleshooting
 
 ### DLL not found or assembly load failure
 
-1. Rebuild with `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release`.
-2. Confirm the matching staged DLL exists under the extension `bin` folder for the active Revit version:
+1. Confirm Pascall-Watson Axis is installed under `C:\Program Files\Pascall-Watson\Axis\Bin\Revit20xx\` and registered in `HKLM\SOFTWARE\Pascall-Watson\Axis\InstallPath` (or for local development, rebuild with `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release` or set `PW_AXIS_HOME`).
+2. Confirm the matching DLL exists for the active Revit version:
    - `Revit2024/ExcelExporterImporter.2024.dll`
    - `Revit2025/ExcelExporterImporter.2025.dll`
    - `Revit2026/ExcelExporterImporter.2026.dll`
    - `Revit2027/ExcelExporterImporter.2027.dll`
 3. Reload pyRevit.
-4. If the issue persists, collect `python-ui.log` and confirm the searched paths in the alert match the expected staged payload.
+4. If the issue persists, collect `axis-ui.log` and confirm the searched paths in the alert match the expected install or staged payload.
 
 ### Import failed because workbook is locked
 
@@ -73,16 +75,18 @@ Run these checks for every release candidate.
 1. Python workflow opens and completes one schedule export.
 2. Python workflow completes one import from a workbook exported by the tool.
 3. Failure alert shows support log paths when the staged DLL is missing.
-4. Both `python-ui.log` and `backend.log` receive new entries.
+4. Both `axis-ui.log` and `axis-backend.log` receive new entries under `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs`.
 
 ## Automated tests and limits
 
-Automated coverage in this repo is intentionally limited to pure support and result-formatting logic that does not require a live Revit process or Revit API document.
+Automated coverage in this repo is intentionally limited to pure support, configuration, path resolution, and result-formatting logic that does not require a live Revit process or Revit API document.
 
 What is automated:
 
-1. Structured log message formatting.
-2. Operation result metadata behavior for cancellation and support context display fields.
+1. Structured log message formatting and `SupportLog` path / override / rotation configuration (`ExcelExporterImporter.Tests`).
+2. `ParametersSettings.xml` 4-tier lookup and machine/user JSON config persistence (`ExcelExporterImporter.Tests`).
+3. Operation result metadata behavior for cancellation and support context display fields (`ExcelExporterImporter.Tests`).
+4. Python loader discovery order, `axis-ui.log` rotation/format, and JSON settings hygiene (`axis/tests/test_axis_paths.py`).
 
 What remains manual:
 

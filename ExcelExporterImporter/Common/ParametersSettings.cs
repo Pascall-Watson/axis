@@ -70,7 +70,7 @@ namespace ExcelExporterImporter.Common
         /// <param name="obj">Output ParametersSettings object</param>
         /// <param name="exception">output Exception value if deserialize failed</param>
         /// <returns>true if this Serializer can deserialize the object; otherwise, false</returns>
-        private static bool LoadFromFile(string fileName, out ParametersSettings obj, out Exception exception)
+        public static bool LoadFromFile(string fileName, out ParametersSettings obj, out Exception exception)
         {
             exception = null;
             obj = default;

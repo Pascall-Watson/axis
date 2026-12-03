@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using ExcelExporterImporter.Configuration;
 using ExcelExporterImporter.Interop;
 using log4net;
 using log4net.Appender;
@@ -12,20 +13,15 @@ namespace ExcelExporterImporter.Support
 {
     public static class SupportLog
     {
-        private const string BackendLogFileName = "backend.log";
+        public const string BackendLogFileName = AxisPaths.BackendLogFileName;
+        public const string StandardPatternLayout = "%date{yyyy-MM-dd HH:mm:ss.fff} [%level] [Axis.Backend] %message%newline%exception";
         private static readonly object SyncRoot = new object();
-        private static bool isConfigured;
+        private static string configuredLogFilePath;
         private static readonly ILog Logger = LogManager.GetLogger(typeof(SupportLog));
 
         public static string LogDirectoryPath
         {
-            get
-            {
-                return Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                    "Pascall-Watson",
-                    "Axis");
-            }
+            get { return AxisPaths.GetLogDirectory(); }
         }
 
         public static string LogFilePath
@@ -35,29 +31,33 @@ namespace ExcelExporterImporter.Support
 
         public static void EnsureConfigured()
         {
-            if (isConfigured)
+            var targetLogFilePath = LogFilePath;
+            if (string.Equals(configuredLogFilePath, targetLogFilePath, StringComparison.OrdinalIgnoreCase))
                 return;
 
             lock (SyncRoot)
             {
-                if (isConfigured)
+                targetLogFilePath = LogFilePath;
+                if (string.Equals(configuredLogFilePath, targetLogFilePath, StringComparison.OrdinalIgnoreCase))
                     return;
 
-                Directory.CreateDirectory(LogDirectoryPath);
+                var logDirectory = Path.GetDirectoryName(targetLogFilePath);
+                if (!string.IsNullOrEmpty(logDirectory))
+                    Directory.CreateDirectory(logDirectory);
 
                 var hierarchy = LogManager.GetRepository() as Hierarchy;
                 if (hierarchy != null)
                 {
                     hierarchy.Root.RemoveAllAppenders();
 
-                    var layout = new PatternLayout("%date{yyyy-MM-ddTHH:mm:ss.fffK} level=%level logger=%logger message=%message%newline%exception");
+                    var layout = new PatternLayout(StandardPatternLayout);
                     layout.ActivateOptions();
 
                     var appender = new RollingFileAppender
                     {
                         Name = "AxisSupportLog",
                         AppendToFile = true,
-                        File = LogFilePath,
+                        File = targetLogFilePath,
                         StaticLogFileName = true,
                         RollingStyle = RollingFileAppender.RollingMode.Size,
                         MaximumFileSize = "5MB",
@@ -72,7 +72,22 @@ namespace ExcelExporterImporter.Support
                     hierarchy.Configured = true;
                 }
 
-                isConfigured = true;
+                configuredLogFilePath = targetLogFilePath;
+            }
+        }
+
+        internal static void ResetForTesting()
+        {
+            lock (SyncRoot)
+            {
+                var hierarchy = LogManager.GetRepository() as Hierarchy;
+                if (hierarchy != null)
+                {
+                    hierarchy.Root.RemoveAllAppenders();
+                    hierarchy.Configured = false;
+                }
+
+                configuredLogFilePath = null;
             }
         }
 

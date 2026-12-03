@@ -17,16 +17,33 @@ The extension now ships a single pyRevit command:
 
 - `Excel Exporter Importer` -> Python workflow (export schedules, import workbook)
 
-## Sprint 5: Deployment hardening
+## Deployment & Path Standardisation
 
-Sprint 5 keeps the Python workflow as the extension entrypoint and adds supportability for office rollout:
+Axis follows the Pascall-Watson Toolset Deployment & Path Baseline Specification (v1.0):
 
-- Structured support logs for the pyRevit UI and the C# backend under `%APPDATA%\Pascall-Watson\Axis`.
-- Operation IDs surfaced in Python result dialogs for faster support triage.
-- Clearer summaries for export/import outcomes, including warnings, skips, and log file locations.
-- A log4net upgrade from `2.0.3` to `3.3.0` to address the previously flagged vulnerabilities.
+- **Per-machine binaries & defaults (read-only for users):** `C:\Program Files\Pascall-Watson\Axis\`
+  - `manifest.json` (`"schemaVersion": "1.0"`)
+  - `Defaults\ParametersSettings.xml` (single hoisted default, not duplicated per Revit version)
+  - `Bin\Revit2024\` .. `Bin\Revit2027\`
+- **Discovery registry (64-bit):** `HKLM\SOFTWARE\Pascall-Watson\Axis` (`InstallPath`, `Version`, `BuildId`)
+- **Python binary discovery order (`axis/axis.extension/lib/loader.py`):**
+  1. `PW_AXIS_HOME` environment variable
+  2. `HKLM\SOFTWARE\Pascall-Watson\Axis\InstallPath`
+  3. `C:\Program Files\Pascall-Watson\Axis\Bin\Revit{version}\`
+  4. Local developer extension fallback (`axis\axis.extension\bin\Revit{version}\`)
+- **`ParametersSettings.xml` 4-tier lookup (`BackendWorkflowService` / `ParametersSettingsResolver`):**
+  1. `PW_AXIS_CONFIG` / `parametersSettingsPath` in `C:\ProgramData\Pascall-Watson\Axis\config.json`
+  2. `C:\ProgramData\Pascall-Watson\Axis\ParametersSettings.xml` (IT machine override)
+  3. `<AxisInstallRoot>\Defaults\ParametersSettings.xml`
+  4. Co-located `<assemblyFolder>\ParametersSettings.xml` (dev/test fallback)
+- **Configuration & user settings (`"schemaVersion": "1.0"`, atomic UTF-8 no-BOM writes):**
+  - Machine IT config: `C:\ProgramData\Pascall-Watson\Axis\config.json` (overridable via `PW_AXIS_CONFIG`)
+  - Roaming user settings: `%APPDATA%\Pascall-Watson\Axis\settings.json`
+- **Runtime support logs (`%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\`, overridable via `PW_AXIS_LOG_DIR`):**
+  - `axis-ui.log` (Python UI, `5 MB × 5` rolling, `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [Axis.UI] ...`)
+  - `axis-backend.log` (C# backend, `5 MB × 10` rolling, `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [Axis.Backend] ...`)
 
-The Python workflow writes `python-ui.log`. The C# backend writes `backend.log`. Both use a simple structured `key="value"` format so support staff can search by `operationId`, `event`, `document`, or file path.
+Both logs retain searchable `key="value"` fields (`operationId`, `event`, `document`, file paths) for support triage.
 
 See `docs/OPERATIONS.md` for pilot rollout, rollback, troubleshooting, log collection, and regression checks.
 
@@ -116,7 +133,14 @@ Target frameworks are aligned with pyRevit 7:
 - Revit 2027: `net10.0-windows`
 
 ```powershell
+# Local pyRevit dev extension staging (axis\axis.extension\bin\Revit2024-2027 + Defaults\):
 ./scripts/Build-PyRevitHybrid.ps1 -Configuration Release
+
+# Decoupled staging (staging\axis\ with Bin\Revit2024-2027\, Defaults\ParametersSettings.xml, manifest.json):
+./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -StageTarget Decoupled
+
+# Decoupled staging + per-machine WiX v4 MSI (installer\AxisMsi\bin\x64\Release\Axis.msi):
+./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -StageTarget Decoupled -Version 1.0.0.0 -BuildMsi
 ```
 
 If your dependency binaries are in a custom location:
@@ -130,7 +154,9 @@ What the staging script does:
 1. Builds the version-specific project (`ExcelExporterImporter.<version>.csproj`) for each requested Revit version.
 2. Uses `RevitAPI.dll` from the repo `dependencies/<version>` folder.
 3. Does not generate or deploy `.addin` manifests.
-4. Cleans and copies the build output into `axis/axis.extension/bin/Revit20xx`.
+4. Hoists `Defaults\ParametersSettings.xml` once instead of duplicating it per Revit year.
+5. In `Extension` mode (default), stages binaries under `axis/axis.extension/bin/Revit20xx` and `axis/axis.extension/Defaults`.
+6. In `Decoupled` mode, stages `Bin/Revit20xx`, `Defaults/ParametersSettings.xml`, and `manifest.json` under `staging/axis` (and optionally builds the per-machine `Axis.msi` writing `HKLM\SOFTWARE\Pascall-Watson\Axis`).
 
 To stage only one supported Revit version:
 
@@ -199,7 +225,7 @@ Run these checks before widening rollout beyond a pilot group:
 1. Confirm `Excel Exporter Importer` still opens the Python chooser.
 2. Run one successful schedule export and one successful import. Confirm the result dialog includes a status, requested/succeeded/failed counts, and log file locations.
 3. Force one known failure path, such as selecting a locked workbook for import or temporarily removing the staged DLL. Confirm the alert includes next steps and the support log paths.
-4. Check `%APPDATA%\Pascall-Watson\Axis\python-ui.log` and `%APPDATA%\Pascall-Watson\Axis\backend.log` for a matching `operationId` on the failed or successful workflow.
+4. Check `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\axis-ui.log` and `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\axis-backend.log` for a matching `operationId` on the failed or successful workflow.
 5. Validate rollback by restoring a previously known-good staged payload and reloading pyRevit.
 
 ## Description
