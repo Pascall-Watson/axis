@@ -69,6 +69,22 @@ def _read_json_dict(file_path):
     return None
 
 
+def _move_file_ex_replace(temp_path, target_path):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.MoveFileExW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD]
+    kernel32.MoveFileExW.restype = wintypes.BOOL
+
+    movefile_replace_existing = 0x1
+    movefile_write_through = 0x8
+    if not kernel32.MoveFileExW(
+        temp_path, target_path, movefile_replace_existing | movefile_write_through
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def _atomic_replace(temp_path, target_path):
     if hasattr(os, "replace"):
         os.replace(temp_path, target_path)
@@ -77,11 +93,16 @@ def _atomic_replace(temp_path, target_path):
     if os.path.exists(target_path):
         try:
             from System.IO import File as DotNetFile
+        except ImportError:
+            DotNetFile = None
 
+        if DotNetFile is not None:
+            # Propagate failures without deleting target_path so existing settings stay intact.
             DotNetFile.Replace(temp_path, target_path, None, True)
             return
-        except Exception:
-            os.remove(target_path)
+
+        _move_file_ex_replace(temp_path, target_path)
+        return
 
     os.rename(temp_path, target_path)
 

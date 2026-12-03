@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """Support-oriented structured logging for the pyRevit workflow."""
 
+import contextlib
 import datetime
+import hashlib
 import io
 import os
+import threading
 import traceback
 import uuid
 
@@ -17,8 +20,114 @@ COMPONENT_NAME = "Axis.UI"
 MAX_LOG_BYTES = 5 * 1024 * 1024  # 5 MB
 MAX_BACKUP_COUNT = 5
 LEGACY_LOG_FILENAMES = ("python-ui.log", "backend.log")
+LOG_LOCK_TIMEOUT_MS = 5000
 
 _legacy_notice_emitted = False
+_inproc_lock = threading.RLock()
+
+
+def _mutex_name_for_path(log_path):
+    normalized = os.path.normcase(os.path.abspath(log_path))
+    digest = hashlib.sha256(normalized.encode("utf-8")).hexdigest()[:32]
+    return "Local\\PascallWatson_Axis_UiLog_{0}".format(digest)
+
+
+def _acquire_dotnet_mutex(mutex_name, timeout_ms):
+    try:
+        from System.Threading import AbandonedMutexException
+        from System.Threading import Mutex
+    except ImportError:
+        return None
+
+    mutex = Mutex(False, mutex_name)
+    acquired = False
+    try:
+        try:
+            acquired = bool(mutex.WaitOne(timeout_ms))
+        except AbandonedMutexException:
+            acquired = True
+    except Exception:
+        mutex.Dispose()
+        raise
+
+    if not acquired:
+        mutex.Dispose()
+        return (None, False)
+
+    def _release():
+        try:
+            mutex.ReleaseMutex()
+        finally:
+            mutex.Dispose()
+
+    return (_release, True)
+
+
+def _acquire_win32_mutex(mutex_name, timeout_ms):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel32.CreateMutexW.restype = wintypes.HANDLE
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.WaitForSingleObject.restype = wintypes.DWORD
+    kernel32.ReleaseMutex.argtypes = [wintypes.HANDLE]
+    kernel32.ReleaseMutex.restype = wintypes.BOOL
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel32.CloseHandle.restype = wintypes.BOOL
+
+    handle = kernel32.CreateMutexW(None, False, mutex_name)
+    if not handle:
+        return (None, False)
+
+    wait_object_0 = 0x00000000
+    wait_abandoned = 0x00000080
+    result = kernel32.WaitForSingleObject(handle, timeout_ms)
+    if result not in (wait_object_0, wait_abandoned):
+        kernel32.CloseHandle(handle)
+        return (None, False)
+
+    def _release():
+        try:
+            kernel32.ReleaseMutex(handle)
+        finally:
+            kernel32.CloseHandle(handle)
+
+    return (_release, True)
+
+
+@contextlib.contextmanager
+def _cross_process_log_lock(log_path, timeout_ms=LOG_LOCK_TIMEOUT_MS):
+    """Synchronize size checks, rotation, and appends across Revit processes.
+
+    Both IronPython (System.Threading.Mutex) and CPython (Win32 CreateMutexW)
+    address the same named Windows kernel mutex per log file path.
+    """
+    mutex_name = _mutex_name_for_path(log_path)
+    with _inproc_lock:
+        release_fn = None
+        acquired = False
+        try:
+            dotnet_result = _acquire_dotnet_mutex(mutex_name, timeout_ms)
+            if dotnet_result is not None:
+                release_fn, acquired = dotnet_result
+            elif os.name == "nt":
+                release_fn, acquired = _acquire_win32_mutex(mutex_name, timeout_ms)
+            else:
+                acquired = True
+        except Exception:
+            release_fn = None
+            acquired = False
+
+        try:
+            yield acquired
+        finally:
+            if release_fn is not None:
+                try:
+                    release_fn()
+                except Exception:
+                    pass
 
 
 def _log_root(environ=None):
@@ -110,13 +219,15 @@ def _format_log_line(level, event_name, fields=None, now=None):
 
 
 def _append_line(log_path, line, max_bytes=MAX_LOG_BYTES, backup_count=MAX_BACKUP_COUNT):
-    _rotate_if_needed(log_path, max_bytes=max_bytes, backup_count=backup_count)
     text = line + "\n"
-    with io.open(log_path, "a", encoding="utf-8", newline="\n") as stream:
-        try:
-            stream.write(text)
-        except TypeError:
-            stream.write(text.decode("utf-8"))
+    with _cross_process_log_lock(log_path) as lock_acquired:
+        if lock_acquired:
+            _rotate_if_needed(log_path, max_bytes=max_bytes, backup_count=backup_count)
+        with io.open(log_path, "a", encoding="utf-8", newline="\n") as stream:
+            try:
+                stream.write(text)
+            except TypeError:
+                stream.write(text.decode("utf-8"))
 
 
 def _find_legacy_logs(environ=None):

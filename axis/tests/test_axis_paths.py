@@ -5,8 +5,10 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import types
 import unittest
 
 LIB_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "axis.extension", "lib"))
@@ -133,6 +135,50 @@ class AxisConfigTests(unittest.TestCase):
         self.assertEqual("Workbooks", reloaded["lastExportMode"])
         self.assertEqual("keep-me", reloaded["futureKey"])
 
+    def test_failed_dotnet_replace_propagates_and_preserves_existing_settings(self):
+        appdata = os.path.join(self.temp_dir, "AppData")
+        settings_path = axis_config.get_user_settings_path(environ={"APPDATA": appdata})
+        os.makedirs(os.path.dirname(settings_path))
+        original_content = '{"futureKey": "keep-me", "lastExportMode": "Worksheets", "schemaVersion": "1.0"}'
+        with open(settings_path, "w") as stream:
+            stream.write(original_content)
+
+        class _FailingDotNetFile(object):
+            @staticmethod
+            def Replace(_src, _dst, _backup, _ignore_metadata_errors):
+                raise IOError("simulated replace lock failure")
+
+        fake_system = types.ModuleType("System")
+        fake_system_io = types.ModuleType("System.IO")
+        fake_system_io.File = _FailingDotNetFile
+        fake_system.IO = fake_system_io
+
+        saved_modules = {name: sys.modules.get(name) for name in ("System", "System.IO")}
+        saved_os_replace = getattr(os, "replace", None)
+        try:
+            sys.modules["System"] = fake_system
+            sys.modules["System.IO"] = fake_system_io
+            if hasattr(os, "replace"):
+                delattr(os, "replace")
+
+            with self.assertRaises(IOError):
+                axis_config.save_user_settings({"lastExportMode": "Workbooks"}, environ={"APPDATA": appdata})
+        finally:
+            if saved_os_replace is not None:
+                os.replace = saved_os_replace
+            for name, mod in saved_modules.items():
+                if mod is None:
+                    sys.modules.pop(name, None)
+                else:
+                    sys.modules[name] = mod
+
+        # Existing settings must remain intact and no temp files should be left behind.
+        self.assertTrue(os.path.isfile(settings_path))
+        with open(settings_path, "r") as stream:
+            self.assertEqual(original_content, stream.read())
+        leftover_tmps = [f for f in os.listdir(os.path.dirname(settings_path)) if f.endswith(".tmp")]
+        self.assertEqual([], leftover_tmps)
+
 
 class SupportLoggingTests(unittest.TestCase):
     def setUp(self):
@@ -205,6 +251,48 @@ class SupportLoggingTests(unittest.TestCase):
         with open(log_path, "r") as stream:
             content = stream.read()
         self.assertEqual(1, content.count('event="legacy-logs-detected"'))
+
+    def test_cross_process_lock_synchronizes_concurrent_writes_and_rotations(self):
+        log_dir = os.path.join(self.temp_dir, "ConcurrentLogs")
+        worker_script = (
+            "import os, sys;"
+            "sys.path.insert(0, sys.argv[1]);"
+            "import support_logging;"
+            "env = {'PW_AXIS_LOG_DIR': sys.argv[2], 'APPDATA': sys.argv[3], 'PROGRAMDATA': sys.argv[3]};"
+            "wid = sys.argv[4];"
+            "[support_logging.write_log('INFO', 'concurrent-entry', {'worker': wid, 'seq': i}, environ=env, max_bytes=400, backup_count=5) for i in range(15)]"
+        )
+
+        procs = []
+        for worker_id in range(4):
+            procs.append(
+                subprocess.Popen(
+                    [sys.executable, "-c", worker_script, LIB_DIR, log_dir, self.temp_dir, str(worker_id)],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                )
+            )
+
+        for proc in procs:
+            _out, err = proc.communicate(timeout=30)
+            self.assertEqual(0, proc.returncode, "Worker failed: {0}".format(err))
+
+        log_path = os.path.join(log_dir, "axis-ui.log")
+        self.assertTrue(os.path.isfile(log_path))
+        # Every line across active + rotated files must be intact (no torn/interleaved writes).
+        line_pattern = re.compile(
+            r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3} \[INFO\] \[Axis\.UI\] event="concurrent-entry" seq="\d+" worker="\d+"$'
+        )
+        total_lines = 0
+        for name in os.listdir(log_dir):
+            if name.startswith("axis-ui.log"):
+                with open(os.path.join(log_dir, name), "r") as stream:
+                    for raw_line in stream:
+                        stripped = raw_line.strip()
+                        if stripped:
+                            self.assertRegex(stripped, line_pattern)
+                            total_lines += 1
+        self.assertGreater(total_lines, 0)
 
 
 if __name__ == "__main__":

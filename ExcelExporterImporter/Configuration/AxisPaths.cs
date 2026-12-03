@@ -111,29 +111,70 @@ namespace ExcelExporterImporter.Configuration
 
         public static string GetDefaultsParametersSettingsPath(string assemblyFolder)
         {
-            if (string.IsNullOrWhiteSpace(assemblyFolder))
-                return null;
-
-            return Path.GetFullPath(
-                Path.Combine(assemblyFolder, "..", "..", "Defaults", ParametersSettingsFileName));
+            return TryCombineFullPath(assemblyFolder, "..", "..", "Defaults", ParametersSettingsFileName);
         }
 
         public static string GetHomeDefaultsParametersSettingsPath(
             Func<string, string> getEnvironmentVariable = null)
         {
             var homePath = ReadEnvPath(HomeEnvVar, getEnvironmentVariable);
-            if (string.IsNullOrWhiteSpace(homePath))
-                return null;
-
-            return Path.GetFullPath(Path.Combine(homePath, "Defaults", ParametersSettingsFileName));
+            return TryCombineFullPath(homePath, "Defaults", ParametersSettingsFileName);
         }
 
         public static string GetCoLocatedParametersSettingsPath(string assemblyFolder)
         {
-            if (string.IsNullOrWhiteSpace(assemblyFolder))
+            return TryCombineFullPath(assemblyFolder, ParametersSettingsFileName);
+        }
+
+        internal static string TryCombineFullPath(string basePath, params string[] segments)
+        {
+            if (string.IsNullOrWhiteSpace(basePath) || ContainsInvalidPathCharacters(basePath))
                 return null;
 
-            return Path.Combine(assemblyFolder, ParametersSettingsFileName);
+            try
+            {
+                var combined = basePath;
+                if (segments != null)
+                {
+                    foreach (var segment in segments)
+                    {
+                        if (string.IsNullOrWhiteSpace(segment) || ContainsInvalidPathCharacters(segment))
+                            return null;
+                        combined = Path.Combine(combined, segment);
+                    }
+                }
+
+                return Path.GetFullPath(combined);
+            }
+            catch (ArgumentException)
+            {
+                return null;
+            }
+            catch (NotSupportedException)
+            {
+                return null;
+            }
+            catch (PathTooLongException)
+            {
+                return null;
+            }
+        }
+
+        private static bool ContainsInvalidPathCharacters(string value)
+        {
+            if (value.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+                return true;
+
+            // .NET Core/.NET 8+ relaxes Path.GetInvalidPathChars() relative to .NET Framework 4.8 (Revit 2024);
+            // reject Windows-illegal path characters consistently across all target frameworks.
+            for (var i = 0; i < value.Length; i++)
+            {
+                var ch = value[i];
+                if (ch == '|' || ch == '<' || ch == '>' || ch == '"' || ch == '*' || ch == '?')
+                    return true;
+            }
+
+            return false;
         }
 
         internal static string ReadEnvPath(string name, Func<string, string> getEnvironmentVariable)

@@ -179,6 +179,26 @@ namespace ExcelExporterImporter.Tests
         }
 
         [Fact]
+        public void Resolve_IgnoresMalformedPwAxisHomeSoRemainingTiersResolve()
+        {
+            var tier3Xml = WriteSampleXml(AxisPaths.GetDefaultsParametersSettingsPath(assemblyFolder), -303);
+
+            var badHome = @"C:\invalid|axis<home>";
+            Assert.Null(AxisPaths.GetHomeDefaultsParametersSettingsPath(
+                name => name == AxisPaths.HomeEnvVar ? badHome : null));
+
+            var result = ParametersSettingsResolver.Resolve(
+                assemblyFolder,
+                getEnvironmentVariable: name => name == AxisPaths.HomeEnvVar ? badHome : null,
+                programDataOverride: programDataDir);
+
+            Assert.Equal(ParametersSettingsTier.InstallDefaults, result.Tier);
+            Assert.Equal(Path.GetFullPath(tier3Xml), result.ResolvedPath);
+            Assert.Single(result.Settings.ReadonlyParameters);
+            Assert.Equal(-303, result.Settings.ReadonlyParameters[0].Id);
+        }
+
+        [Fact]
         public void HoistedRepoDefaultsParametersSettingsXml_LoadsCleanly()
         {
             var repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
