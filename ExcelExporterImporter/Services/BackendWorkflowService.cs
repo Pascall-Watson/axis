@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Autodesk.Revit.DB;
 using ExcelExporterImporter.Common;
+using ExcelExporterImporter.Configuration;
 using ExcelExporterImporter.Interop;
 using ExcelExporterImporter.Support;
 using OfficeOpenXml;
@@ -119,12 +120,18 @@ namespace ExcelExporterImporter.Services
 
         public ParametersSettings LoadParametersSettings()
         {
-            ParametersSettings settings = null;
+            var assemblyFolder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+            return LoadParametersSettings(assemblyFolder);
+        }
+
+        public ParametersSettings LoadParametersSettings(string assemblyFolder)
+        {
             try
             {
-                var assemblyFolder = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
-                var settingsPath = Path.Combine(assemblyFolder ?? string.Empty, "ParametersSettings.xml");
-                ParametersSettings.LoadFromFile(settingsPath, out settings);
+                var resolution = ParametersSettingsResolver.Resolve(
+                    assemblyFolder,
+                    onWarning: SupportLog.Warn);
+                return resolution.Settings;
             }
             catch (Exception exception)
             {
@@ -132,13 +139,11 @@ namespace ExcelExporterImporter.Services
                     "parameters-settings-load-failed",
                     new Dictionary<string, object>
                     {
-                        { "settingsFile", "ParametersSettings.xml" },
+                        { "settingsFile", AxisPaths.ParametersSettingsFileName },
                         { "message", exception.Message },
                     });
-                settings = null;
+                return new ParametersSettings();
             }
-
-            return settings ?? new ParametersSettings();
         }
 
         public int EstimateScheduleExportProgressMaximum(ExportSchedulesRequest request)

@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Axis.wixproj
+  WiX v4 SDK-style project for the per-machine Pascall-Watson Axis MSI.
+
+  IMPORTANT GUIDs - committed once, NEVER regenerated:
+    ComponentGuidGenerationSeed : {7E2E54DD-223C-464B-91C5-556AA71CE5E3}
+    UpgradeCode (in Axis.wxs)   : {284B4361-8575-4B9A-BCE4-F29B0B89A8CA}
+
+  Prerequisites:
+    Stage the decoupled payload first via:
+      .\scripts\Build-PyRevitHybrid.ps1 -Configuration Release -StageTarget Decoupled
+
+  Build:
+    dotnet build installer\AxisMsi\Axis.wixproj -c Release
+    dotnet build installer\AxisMsi\Axis.wixproj -c Release -p:InstallerVersion=1.0.0.0 -p:BuildId=gha-12345
+-->
+<Project Sdk="WixToolset.Sdk/4.0.6">
+
+  <PropertyGroup>
+    <!-- All Revit 2024-2027 targets are 64-bit only. -->
+    <Platform>x64</Platform>
+
+    <!-- Suppress WiX ICE validation on CI only; local developer builds validate in full. -->
+    <SuppressValidation Condition="'$(CI)' == 'true'">true</SuppressValidation>
+
+    <!-- Stable seed committed once for Axis; distinct from Spectrum and PyRevitCore seeds. -->
+    <ComponentGuidGenerationSeed>{7E2E54DD-223C-464B-91C5-556AA71CE5E3}</ComponentGuidGenerationSeed>
+
+    <!-- ICE61 fires when AllowSameVersionUpgrades=yes. ICE60 can fire on harvested non-versioned assets. -->
+    <SuppressIces>ICE61;ICE60</SuppressIces>
+
+    <!-- Suppress benign HEAT5151 warnings when harvesting non-.NET payload files. -->
+    <HarvestDirectorySuppressSpecificWarnings>5151</HarvestDirectorySuppressSpecificWarnings>
+
+    <InstallerVersion Condition="'$(InstallerVersion)' == ''">1.0.0.0</InstallerVersion>
+    <BuildId Condition="'$(BuildId)' == ''">local</BuildId>
+    <AxisStagingRoot Condition="'$(AxisStagingRoot)' == ''">$(MSBuildProjectDirectory)\..\..\staging\axis</AxisStagingRoot>
+
+    <DefineConstants>$(DefineConstants);AxisStagingRoot=$(AxisStagingRoot);InstallerVersion=$(InstallerVersion);BuildId=$(BuildId)</DefineConstants>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="WixToolset.Heat" Version="4.0.6" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <HarvestDirectory Include="$(AxisStagingRoot)\Bin">
+      <DirectoryRefId>AxisBinDir</DirectoryRefId>
+      <ComponentGroupName>AxisBinPayloadFiles</ComponentGroupName>
+      <SuppressRootDirectory>true</SuppressRootDirectory>
+    </HarvestDirectory>
+    <BindPath Include="$(AxisStagingRoot)\Bin" />
+    <BindPath Include="$(AxisStagingRoot)" />
+  </ItemGroup>
+
+  <Target Name="ValidateAxisStagingRoot" BeforeTargets="HarvestDirectory">
+    <Error
+      Condition="!Exists('$(AxisStagingRoot)\manifest.json') Or !Exists('$(AxisStagingRoot)\Defaults\ParametersSettings.xml') Or !Exists('$(AxisStagingRoot)\Bin')"
+      Text="Axis decoupled staging payload not found under '$(AxisStagingRoot)'. Run .\scripts\Build-PyRevitHybrid.ps1 -StageTarget Decoupled first." />
+  </Target>
+
+</Project>

@@ -54,6 +54,7 @@
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="$(MicrosoftExtensionsVersion)" />
     <PackageReference Include="Microsoft.Extensions.Primitives" Version="$(MicrosoftExtensionsVersion)" />
     <PackageReference Include="System.Drawing.Common" Version="$(MicrosoftExtensionsVersion)" Condition="'$(TargetFramework)' != 'net48'" />
+    <PackageReference Include="System.Text.Json" Version="8.0.5" Condition="'$(TargetFramework)' == 'net48'" />
   </ItemGroup>
 
   <ItemGroup Condition="'$(TargetFramework)' == 'net48'">
@@ -87,9 +88,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="ParametersSettings.xml">
+    <Content Include="..\Defaults\ParametersSettings.xml" Link="ParametersSettings.xml">
       <SubType>Designer</SubType>
-      <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>
   </ItemGroup>
 

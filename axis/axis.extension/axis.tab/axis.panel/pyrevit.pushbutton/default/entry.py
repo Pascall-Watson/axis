@@ -13,6 +13,8 @@ lib_dir = os.path.abspath(os.path.join(this_dir, "..", "..", "..", "..", "lib"))
 if lib_dir not in sys.path:
     sys.path.append(lib_dir)
 
+from axis_config import load_user_settings
+from axis_config import save_user_settings
 from interop_runtime import load_interop_or_alert
 from interop_runtime import show_error
 from support_logging import OperationLogger
@@ -285,6 +287,14 @@ def main():
     )
 
     vm = MainViewModel("Axis")
+    try:
+        user_settings = load_user_settings()
+        saved_mode = user_settings.get("lastExportMode")
+        if saved_mode in ("Worksheets", "Workbooks"):
+            vm.SelectedExportMode = saved_mode
+    except Exception as exc:
+        operation_logger.warning("user-settings-load-failed", message=str(exc))
+
     _load_initial_data(doc, service, vm, operation_logger)
 
     xaml_path = os.path.join(this_dir, "views", "MainView.xaml")
@@ -304,6 +314,11 @@ def main():
             python_log_path=get_python_log_path(),
             backend_log_path=operation_logger.backend_log_path,
         )
+    finally:
+        try:
+            save_user_settings({"lastExportMode": vm.SelectedExportMode})
+        except Exception as exc:
+            operation_logger.warning("user-settings-save-failed", message=str(exc))
 
 
 if __name__ == "__main__":
