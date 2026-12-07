@@ -9,6 +9,12 @@ namespace ExcelExporterImporter.Interop
 {
     public static class ExcelExporterImporterInterop
     {
+        /// <summary>
+        /// Semantic version (major.minor) of the public CLR interop contract consumed by
+        /// external UI hosts such as Pascall-Watson Spectrum.
+        /// </summary>
+        public const string InteropContractVersion = "1.0";
+
         private static readonly DocumentInventoryService InventoryService = new DocumentInventoryService();
         private static readonly BackendWorkflowService WorkflowService = new BackendWorkflowService();
 

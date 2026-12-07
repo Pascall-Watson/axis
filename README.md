@@ -2,9 +2,11 @@
 
 ## pyRevit Hybrid (Revit 2024-2027)
 
-This repository now includes a hybrid migration scaffold under `axis/`:
+> **Transition Note:** The standalone pyRevit extension wrapper under `axis/axis.extension/` is **deprecated** during the migration of the Axis UI into `Pascall-Watson/spectrum` (`data.panel`). This repository remains the canonical home for the C# backend (`ExcelExporterImporter`), its versioned CLR interop contract (`InteropContractVersion = "1.0"`), and the per-machine `Axis.msi` installer.
 
-- pyRevit extension wrapper: `axis/axis.extension`
+This repository currently includes the transitional hybrid scaffold under `axis/`:
+
+- pyRevit extension wrapper (deprecated during Spectrum UI transition): `axis/axis.extension`
 - Python runtime loader: `axis/axis.extension/lib/loader.py`
 - pyRevit command button: `axis/axis.extension/axis.tab/axis.panel/pyrevit.pushbutton/script.py`
 - Build/staging script: `scripts/Build-PyRevitHybrid.ps1`
@@ -22,7 +24,7 @@ The extension now ships a single pyRevit command:
 Axis follows the Pascall-Watson Toolset Deployment & Path Baseline Specification (v1.0):
 
 - **Per-machine binaries & defaults (read-only for users):** `C:\Program Files\Pascall-Watson\Axis\`
-  - `manifest.json` (`"schemaVersion": "1.0"`)
+  - `manifest.json` (`"schemaVersion": "1.0"`, `"interopContractVersion": "1.0"`)
   - `Defaults\ParametersSettings.xml` (single hoisted default, not duplicated per Revit version)
   - `Bin\Revit2024\` .. `Bin\Revit2027\`
 - **Discovery registry (64-bit):** `HKLM\SOFTWARE\Pascall-Watson\Axis` (`InstallPath`, `Version`, `BuildId`)
@@ -68,9 +70,16 @@ without needing window handles, dialog types, or any WPF assembly.
 | `OperationResult` | Result returned by all Execute* methods |
 | `ProgressInfo` | Progress notification passed to the `onProgress` callback |
 
-### Service methods on `ExcelExporterImporterInterop`
+### Service methods & contract version on `ExcelExporterImporterInterop`
 
 ```csharp
+// Semantic version (major.minor) of the public CLR interop contract,
+// mirrored into manifest.json ("interopContractVersion") during decoupled staging.
+public const string InteropContractVersion = "1.0";
+
+// Returns the active backend log path under %LOCALAPPDATA%\Pascall-Watson\Axis\Logs.
+string GetBackendLogFilePath()
+
 // Returns all non-titleblock schedules in the document.
 IReadOnlyList<ScheduleInfo> GetExportableSchedules(Document document)
 

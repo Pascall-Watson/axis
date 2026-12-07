@@ -86,11 +86,30 @@ function Stage-HoistedDefaults {
     Copy-Item -Path $DefaultsXmlPath -Destination (Join-Path $defaultsDir "ParametersSettings.xml") -Force
 }
 
+function Get-InteropContractVersion {
+    param(
+        [string]$InteropSourcePath
+    )
+
+    if (!(Test-Path $InteropSourcePath)) {
+        throw "Interop source file not found at: $InteropSourcePath"
+    }
+
+    $source = Get-Content -Path $InteropSourcePath -Raw
+    $match = [regex]::Match($source, 'public\s+const\s+string\s+InteropContractVersion\s*=\s*"(\d+\.\d+)"\s*;')
+    if (-not $match.Success) {
+        throw "Could not find public const string InteropContractVersion = `"X.Y`"; in $InteropSourcePath"
+    }
+
+    return $match.Groups[1].Value
+}
+
 function Write-ManifestJson {
     param(
         [string]$RootDir,
         [string]$ManifestVersion,
         [string]$ManifestBuildId,
+        [string]$ManifestInteropContractVersion,
         [string]$ManifestInstallPath,
         [string[]]$SupportedVersions
     )
@@ -100,6 +119,7 @@ function Write-ManifestJson {
         tool                   = "axis"
         version                = $ManifestVersion
         buildId                = $ManifestBuildId
+        interopContractVersion = $ManifestInteropContractVersion
         installPath            = $ManifestInstallPath
         supportedRevitVersions = @($SupportedVersions)
         generatedUtc           = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
@@ -194,14 +214,17 @@ if ($stageExtension) {
 }
 
 if ($stageDecoupled) {
+    $interopSourcePath = Join-Path $projectDir "Interop\ExcelExporterImporterInterop.cs"
+    $interopContractVersion = Get-InteropContractVersion -InteropSourcePath $interopSourcePath
     Stage-HoistedDefaults -RootDir $DecoupledOutputRoot -DefaultsXmlPath $defaultsSourceFile
     $manifestPath = Write-ManifestJson `
         -RootDir $DecoupledOutputRoot `
         -ManifestVersion $Version `
         -ManifestBuildId $BuildId `
+        -ManifestInteropContractVersion $interopContractVersion `
         -ManifestInstallPath $InstallPath `
         -SupportedVersions $stagedVersions
-    Write-Host "Decoupled Axis payload staged under: $DecoupledOutputRoot (manifest: $manifestPath)" -ForegroundColor Green
+    Write-Host "Decoupled Axis payload staged under: $DecoupledOutputRoot (manifest: $manifestPath, interopContractVersion: $interopContractVersion)" -ForegroundColor Green
 }
 
 if ($BuildMsi) {
