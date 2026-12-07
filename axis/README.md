@@ -1,6 +1,8 @@
 # ExcelExporterImporter pyRevit extension
 
-This folder contains the pyRevit extension wrapper used for the hybrid rollout.
+> **Deprecation Notice (Transition Period):** `axis/axis.extension/` is **deprecated** and retained temporarily while the Axis pyRevit UI is migrated into `Pascall-Watson/spectrum` (`data.panel`). This repository (`Pascall-Watson/axis`) remains the canonical home of the C# backend (`ExcelExporterImporter`) and per-machine `Axis.msi` installer. Once the Spectrum-hosted UI is validated in production across Revit 2024–2027, `axis/axis.extension/` will be retired from this repository.
+
+This folder contains the transitional standalone pyRevit extension wrapper used for local development and the initial hybrid rollout.
 
 ## Commands
 

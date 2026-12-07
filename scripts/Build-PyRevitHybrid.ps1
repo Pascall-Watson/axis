@@ -86,31 +86,11 @@ function Stage-HoistedDefaults {
     Copy-Item -Path $DefaultsXmlPath -Destination (Join-Path $defaultsDir "ParametersSettings.xml") -Force
 }
 
-function Write-ManifestJson {
-    param(
-        [string]$RootDir,
-        [string]$ManifestVersion,
-        [string]$ManifestBuildId,
-        [string]$ManifestInstallPath,
-        [string[]]$SupportedVersions
-    )
-
-    $manifest = [ordered]@{
-        schemaVersion          = "1.0"
-        tool                   = "axis"
-        version                = $ManifestVersion
-        buildId                = $ManifestBuildId
-        installPath            = $ManifestInstallPath
-        supportedRevitVersions = @($SupportedVersions)
-        generatedUtc           = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-    }
-
-    $json = ($manifest | ConvertTo-Json -Depth 4) + "`n"
-    $manifestPath = Join-Path $RootDir "manifest.json"
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($manifestPath, $json, $utf8NoBom)
-    return $manifestPath
+$manifestHelpersPath = Join-Path $PSScriptRoot "AxisManifest.ps1"
+if (!(Test-Path $manifestHelpersPath)) {
+    throw "Manifest helpers script not found at: $manifestHelpersPath"
 }
+. $manifestHelpersPath
 
 if ($stageDecoupled) {
     if (Test-Path $DecoupledOutputRoot) {
@@ -194,14 +174,17 @@ if ($stageExtension) {
 }
 
 if ($stageDecoupled) {
+    $interopSourcePath = Join-Path $projectDir "Interop\ExcelExporterImporterInterop.cs"
+    $interopContractVersion = Get-InteropContractVersion -InteropSourcePath $interopSourcePath
     Stage-HoistedDefaults -RootDir $DecoupledOutputRoot -DefaultsXmlPath $defaultsSourceFile
     $manifestPath = Write-ManifestJson `
         -RootDir $DecoupledOutputRoot `
         -ManifestVersion $Version `
         -ManifestBuildId $BuildId `
+        -ManifestInteropContractVersion $interopContractVersion `
         -ManifestInstallPath $InstallPath `
         -SupportedVersions $stagedVersions
-    Write-Host "Decoupled Axis payload staged under: $DecoupledOutputRoot (manifest: $manifestPath)" -ForegroundColor Green
+    Write-Host "Decoupled Axis payload staged under: $DecoupledOutputRoot (manifest: $manifestPath, interopContractVersion: $interopContractVersion)" -ForegroundColor Green
 }
 
 if ($BuildMsi) {
