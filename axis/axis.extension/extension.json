@@ -1,7 +1,0 @@
-{
-  "name": "Excel Exporter Importer",
-  "type": "extension",
-  "description": "[DEPRECATED during Spectrum UI transition] Hybrid pyRevit wrapper for ExcelExporterImporter C# logic.",
-  "author": "BIM One",
-  "builtin": false
-}

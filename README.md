@@ -1,23 +1,73 @@
 # Axis
 
-## pyRevit Hybrid (Revit 2024-2027)
+Axis manages Revit schedule data outside of Revit across **Revit 2024–2027**: export schedules to an Excel workbook, edit writable values in Excel, and import updates back into Revit.
 
-> **Transition Note:** The standalone pyRevit extension wrapper under `axis/axis.extension/` is **deprecated** during the migration of the Axis UI into `Pascall-Watson/spectrum` (`data.panel`). This repository remains the canonical home for the C# backend (`ExcelExporterImporter`), its versioned CLR interop contract (`InteropContractVersion = "1.0"`), and the per-machine `Axis.msi` installer.
+This repository (`Pascall-Watson/axis`) is the canonical home for the **C# backend (`ExcelExporterImporter`)**, its versioned CLR interop contract (`InteropContractVersion = "1.0"`), and the per-machine **`Axis.msi`** installer. The Axis pyRevit UI (`data.panel`) lives in `Pascall-Watson/spectrum`.
 
-This repository currently includes the transitional hybrid scaffold under `axis/`:
+## Repository Layout
 
-- pyRevit extension wrapper (deprecated during Spectrum UI transition): `axis/axis.extension`
-- Python runtime loader: `axis/axis.extension/lib/loader.py`
-- pyRevit command button: `axis/axis.extension/axis.tab/axis.panel/pyrevit.pushbutton/script.py`
-- Build/staging script: `scripts/Build-PyRevitHybrid.ps1`
+| Path | Purpose |
+| --- | --- |
+| `ExcelExporterImporter/` | Versioned C# backend projects (`ExcelExporterImporter.2024`–`2027.csproj`) and WPF-free CLR interop facade |
+| `ExcelExporterImporter.Tests/` | xUnit tests covering configuration/path resolution, structured logging, CLR interop contract reflection, and staging/manifest scripts |
+| `Defaults/ParametersSettings.xml` | Single hoisted default parameter-settings file staged once per installation |
+| `scripts/Build-PyRevitHybrid.ps1` | Builds Revit 2024–2027 backend assemblies, stages the decoupled payload under `staging\axis\`, and optionally builds `Axis.msi` |
+| `scripts/AxisManifest.ps1` | Reads `InteropContractVersion` and emits UTF-8 (no-BOM) `manifest.json` |
+| `installer/AxisMsi/` | WiX v4 per-machine x64 installer project (`Axis.wixproj`, `Axis.wxs`) |
+| `dependencies/<year>/` | Per-version `RevitAPI.dll` reference assemblies (`2024`–`2027`) |
+| `docs/OPERATIONS.md` | Pilot rollout, rollback, log collection, troubleshooting, and regression guide |
 
-The C# backend ships as version-specific projects (`2024`, `2025`, `2026`, `2027`) and publishes versioned outputs for pyRevit staging.
+## Supported Revit Versions
 
-Sprint 4 introduces a Python-owned pyRevit workflow for export/import using the C# interop backend service API.
+Target frameworks are aligned with pyRevit 7:
 
-The extension now ships a single pyRevit command:
+| Revit Version | Project | Target Framework | Output Assembly |
+| --- | --- | --- | --- |
+| Revit 2024 | `ExcelExporterImporter.2024.csproj` | `net48` | `ExcelExporterImporter.2024.dll` |
+| Revit 2025 | `ExcelExporterImporter.2025.csproj` | `net8.0-windows` | `ExcelExporterImporter.2025.dll` |
+| Revit 2026 | `ExcelExporterImporter.2026.csproj` | `net8.0-windows` | `ExcelExporterImporter.2026.dll` |
+| Revit 2027 | `ExcelExporterImporter.2027.csproj` | `net10.0-windows` | `ExcelExporterImporter.2027.dll` |
 
-- `Excel Exporter Importer` -> Python workflow (export schedules, import workbook)
+## Build, Stage, and Package (`Axis.msi`)
+
+```powershell
+# Decoupled staging (default; outputs staging\axis\ with Bin\Revit2024-2027\, Defaults\ParametersSettings.xml, manifest.json):
+./scripts/Build-PyRevitHybrid.ps1 -Configuration Release
+
+# Decoupled staging + per-machine WiX v4 MSI (installer\AxisMsi\bin\x64\Release\Axis.msi):
+./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -Version 1.0.0.0 -BuildMsi
+```
+
+Build a single Revit version or point to a custom `RevitAPI.dll` directory:
+
+```powershell
+./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -RevitVersions 2025
+./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -DependenciesRootBase "D:\RevitDependencies"
+```
+
+What `scripts/Build-PyRevitHybrid.ps1` does:
+
+1. Builds `ExcelExporterImporter.<version>.csproj` for each requested Revit version using `dependencies/<version>/RevitAPI.dll`.
+2. Does not generate or deploy `.addin` manifests.
+3. Hoists `Defaults\ParametersSettings.xml` once under `staging\axis\Defaults\` instead of duplicating it per Revit year.
+4. Writes `staging\axis\manifest.json` (with `schemaVersion: "1.0"` and `interopContractVersion` read from `ExcelExporterImporterInterop.cs`).
+5. When `-BuildMsi` is passed, builds `installer\AxisMsi\Axis.wixproj` into `installer\AxisMsi\bin\x64\<Configuration>\Axis.msi`.
+
+## Automated Tests
+
+Run the test suite from the repository root:
+
+```powershell
+dotnet test ExcelExporterImporter.Tests\ExcelExporterImporter.Tests.csproj -c Release
+```
+
+Automated coverage verifies:
+
+- Structured log formatting, `PW_AXIS_LOG_DIR` override, and rolling file configuration (`SupportLog`).
+- 4-tier `ParametersSettings.xml` resolution and machine/user JSON configuration persistence (`AxisPaths`, `AxisConfigStore`, `ParametersSettingsResolver`).
+- Public CLR interop surface, DTO signatures, and `InteropContractVersion = "1.0"` via `MetadataLoadContext` reflection (`InteropContractTests`).
+- Zero-dependency OOXML spreadsheet round-trip, formatting, `ColorLegend`, legacy workbook reading, and `EPPlus` coexistence regressions (`SpreadsheetRegressionTests`).
+- `scripts/AxisManifest.ps1` UTF-8 no-BOM `manifest.json` generation and decoupled-only `Build-PyRevitHybrid.ps1` staging defaults.
 
 ## Deployment & Path Standardisation
 
@@ -28,11 +78,10 @@ Axis follows the Pascall-Watson Toolset Deployment & Path Baseline Specification
   - `Defaults\ParametersSettings.xml` (single hoisted default, not duplicated per Revit version)
   - `Bin\Revit2024\` .. `Bin\Revit2027\`
 - **Discovery registry (64-bit):** `HKLM\SOFTWARE\Pascall-Watson\Axis` (`InstallPath`, `Version`, `BuildId`)
-- **Python binary discovery order (`axis/axis.extension/lib/loader.py`):**
-  1. `PW_AXIS_HOME` environment variable
+- **Spectrum Python loader discovery order (`Pascall-Watson/spectrum`):**
+  1. `PW_AXIS_HOME` environment variable (local development override; not modified by `Axis.msi`)
   2. `HKLM\SOFTWARE\Pascall-Watson\Axis\InstallPath`
   3. `C:\Program Files\Pascall-Watson\Axis\Bin\Revit{version}\`
-  4. Local developer extension fallback (`axis\axis.extension\bin\Revit{version}\`)
 - **`ParametersSettings.xml` 4-tier lookup (`BackendWorkflowService` / `ParametersSettingsResolver`):**
   1. `PW_AXIS_CONFIG` / `parametersSettingsPath` in `C:\ProgramData\Pascall-Watson\Axis\config.json`
   2. `C:\ProgramData\Pascall-Watson\Axis\ParametersSettings.xml` (IT machine override)
@@ -42,23 +91,18 @@ Axis follows the Pascall-Watson Toolset Deployment & Path Baseline Specification
   - Machine IT config: `C:\ProgramData\Pascall-Watson\Axis\config.json` (overridable via `PW_AXIS_CONFIG`)
   - Roaming user settings: `%APPDATA%\Pascall-Watson\Axis\settings.json`
 - **Runtime support logs (`%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\`, overridable via `PW_AXIS_LOG_DIR`):**
-  - `axis-ui.log` (Python UI, `5 MB × 5` rolling, `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [Axis.UI] ...`)
+  - `axis-ui.log` (Python UI in Spectrum, `5 MB × 5` rolling, `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [Axis.UI] ...`)
   - `axis-backend.log` (C# backend, `5 MB × 10` rolling, `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [Axis.Backend] ...`)
 
 Both logs retain searchable `key="value"` fields (`operationId`, `event`, `document`, file paths) for support triage.
 
-See `docs/OPERATIONS.md` for pilot rollout, rollback, troubleshooting, log collection, and regression checks.
+See [docs/OPERATIONS.md](./docs/OPERATIONS.md) for pilot rollout, rollback, troubleshooting, log collection, and regression checks.
 
----
+## C# Backend Interop Contract
 
-## Sprint 2: C# Backend Facade (interop boundary)
+`ExcelExporterImporter/Interop/ExcelExporterImporterInterop.cs` exposes a WPF-free backend API consumed by external UI hosts (such as `Pascall-Watson/spectrum`) via `pythonnet` / `clr.AddReference` without window handles, dialog types, or WPF assemblies.
 
-Sprint 2 adds a clean, WPF-free backend API in
-`ExcelExporterImporter/Interop/ExcelExporterImporterInterop.cs`.
-Python scripts can call these methods directly via `pythonnet` / `clr.AddReference`
-without needing window handles, dialog types, or any WPF assembly.
-
-### Public types (`ExcelExporterImporter.Interop` namespace)
+### Public Types (`ExcelExporterImporter.Interop`)
 
 | Type | Purpose |
 | --- | --- |
@@ -67,10 +111,11 @@ without needing window handles, dialog types, or any WPF assembly.
 | `ImportWorkbookInspection` | Result of `InspectImportWorkbook` |
 | `ExportSchedulesRequest` | Input for `ExecuteExportSchedules` |
 | `ImportRequest` | Input for `ExecuteImport` |
-| `OperationResult` | Result returned by all Execute* methods |
+| `OperationResult` | Result returned by `ExecuteExportSchedules` and `ExecuteImport` |
+| `OperationSummary` | Requested, succeeded, failed, and skipped counts attached to `OperationResult` |
 | `ProgressInfo` | Progress notification passed to the `onProgress` callback |
 
-### Service methods & contract version on `ExcelExporterImporterInterop`
+### Service Methods & Contract Version (`ExcelExporterImporterInterop`)
 
 ```csharp
 // Semantic version (major.minor) of the public CLR interop contract,
@@ -101,11 +146,13 @@ OperationResult ExecuteImport(
     CancellationToken cancellationToken)
 ```
 
-### Calling the backend from Python (example)
+### Calling the Backend from Python (Example)
 
 ```python
 import clr
-clr.AddReference("ExcelExporterImporter")
+# Load the Revit-year assembly via full path or Spectrum's axis loader:
+clr.AddReference(r"C:\Program Files\Pascall-Watson\Axis\Bin\Revit2025\ExcelExporterImporter.2025.dll")
+
 from ExcelExporterImporter.Interop import (
     ExcelExporterImporterInterop,
     ExportSchedulesRequest,
@@ -131,124 +178,57 @@ if not result.Success:
         print("ERROR:", err)
 ```
 
----
+## Validation & Rollback
 
-### Build and stage for pyRevit
+### Production-Safe Baseline Workflow
 
-Target frameworks are aligned with pyRevit 7:
+Use this sequence when validating a decoupled Axis backend build against Spectrum's `data.panel`:
 
-- Revit 2024: `net48`
-- Revit 2025 / 2026: `net8.0-windows`
-- Revit 2027: `net10.0-windows`
-
-```powershell
-# Local pyRevit dev extension staging (axis\axis.extension\bin\Revit2024-2027 + Defaults\):
-./scripts/Build-PyRevitHybrid.ps1 -Configuration Release
-
-# Decoupled staging (staging\axis\ with Bin\Revit2024-2027\, Defaults\ParametersSettings.xml, manifest.json):
-./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -StageTarget Decoupled
-
-# Decoupled staging + per-machine WiX v4 MSI (installer\AxisMsi\bin\x64\Release\Axis.msi):
-./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -StageTarget Decoupled -Version 1.0.0.0 -BuildMsi
-```
-
-If your dependency binaries are in a custom location:
-
-```powershell
-./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -DependenciesRootBase "D:\RevitDependencies"
-```
-
-What the staging script does:
-
-1. Builds the version-specific project (`ExcelExporterImporter.<version>.csproj`) for each requested Revit version.
-2. Uses `RevitAPI.dll` from the repo `dependencies/<version>` folder.
-3. Does not generate or deploy `.addin` manifests.
-4. Hoists `Defaults\ParametersSettings.xml` once instead of duplicating it per Revit year.
-5. In `Extension` mode (default), stages binaries under `axis/axis.extension/bin/Revit20xx` and `axis/axis.extension/Defaults`.
-6. In `Decoupled` mode, stages `Bin/Revit20xx`, `Defaults/ParametersSettings.xml`, and `manifest.json` under `staging/axis` (and optionally builds the per-machine `Axis.msi` writing `HKLM\SOFTWARE\Pascall-Watson\Axis`).
-
-To stage only one supported Revit version:
-
-```powershell
-./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -RevitVersions 2024
-./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -RevitVersions 2025
-./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -RevitVersions 2026
-./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -RevitVersions 2027
-```
-
-### Production-safe baseline workflow
-
-Use this sequence when validating the pyRevit-only launcher.
-
-1. From the repo root, back up the current staged payloads if you already have validated binaries under `axis/axis.extension/bin/Revit2024`, `axis/axis.extension/bin/Revit2025`, `axis/axis.extension/bin/Revit2026`, or `axis/axis.extension/bin/Revit2027`.
-2. Run the staging script from PowerShell.
-3. Confirm the staged DLL exists for each target version:
-    - `axis/axis.extension/bin/Revit2024/ExcelExporterImporter.2024.dll`
-    - `axis/axis.extension/bin/Revit2025/ExcelExporterImporter.2025.dll`
-    - `axis/axis.extension/bin/Revit2026/ExcelExporterImporter.2026.dll`
-    - `axis/axis.extension/bin/Revit2027/ExcelExporterImporter.2027.dll`
-4. Register the repo `axis` folder as a pyRevit extension source if it is not already registered.
-5. Reload pyRevit.
-6. Open Revit 2024, Revit 2025, Revit 2026, or Revit 2027 and run the pyRevit command.
-7. Confirm the Python workflow opens and you can choose Export Schedules or Import Workbook.
+1. Run `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release` (add `-Version <x.y.z.w> -BuildMsi` when packaging `Axis.msi`).
+2. Confirm the staged payload exists for each target version:
+   - `staging/axis/manifest.json`
+   - `staging/axis/Defaults/ParametersSettings.xml`
+   - `staging/axis/Bin/Revit2024/ExcelExporterImporter.2024.dll`
+   - `staging/axis/Bin/Revit2025/ExcelExporterImporter.2025.dll`
+   - `staging/axis/Bin/Revit2026/ExcelExporterImporter.2026.dll`
+   - `staging/axis/Bin/Revit2027/ExcelExporterImporter.2027.dll`
+3. For production validation, install `Axis.msi` (per-machine under `C:\Program Files\Pascall-Watson\Axis\`); for local developer testing, point `PW_AXIS_HOME` to `staging\axis` and start a fresh Revit session.
+4. Open Revit 2024, 2025, 2026, or 2027 with Spectrum loaded and launch Axis from Spectrum's `data.panel`.
+5. Confirm the workflow opens and supports both Export Schedules and Import Workbook.
 
 ### Rollback
 
-If the staged hybrid payload needs to be rolled back:
+If a backend release needs to be rolled back:
 
 1. Close Revit.
-2. Restore your backup copies of `axis/axis.extension/bin/Revit2024`, `axis/axis.extension/bin/Revit2025`, `axis/axis.extension/bin/Revit2026`, and `axis/axis.extension/bin/Revit2027`.
-3. If you need to remove the repo extension entirely, unregister the repo `axis` folder from pyRevit or disable that extension source in your pyRevit configuration.
-4. Reload pyRevit and reopen Revit.
+2. Uninstall the current **Pascall-Watson Axis** release (required because `Axis.msi` sets `AllowDowngrades="no"` and blocks installing an older version over a newer one), then install the previous known-good `Axis.msi` (or in local development, repoint `PW_AXIS_HOME` to a known-good `staging\axis` payload or unset `PW_AXIS_HOME` to fall back to the installed MSI).
+3. Reopen Revit and verify Spectrum's `data.panel` loads the expected backend version.
 
-If you did not create a backup and only want to remove the staged hybrid payload, delete the affected `axis/axis.extension/bin/Revit20xx` folder and restage a known-good build.
+### Manual Smoke Tests
 
-### Manual smoke tests
+Run these checks in each supported version (Revit 2024–2027):
 
-Run these tests in each supported version (Revit 2024, Revit 2025, Revit 2026, and Revit 2027).
+1. **Workflow launch:** Build and stage with `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release` (install `Axis.msi` or set `PW_AXIS_HOME` to `staging\axis`), open a model in Revit with Spectrum loaded, and launch Axis from Spectrum's `data.panel`.
+2. **Export schedules:** Choose `Export Schedules`, select at least one known-good schedule, export, and confirm the `.xlsx` file opens cleanly in Excel.
+3. **Import workbook:** Starting from a bidirectional export workbook, modify a single writable cell, run `Import Workbook`, and confirm the updated value appears in Revit.
+4. **Failure path:** Confirm assembly-load failures report the searched paths (`PW_AXIS_HOME`, `HKLM\SOFTWARE\Pascall-Watson\Axis\InstallPath`, `C:\Program Files\Pascall-Watson\Axis\Bin\Revit{version}\`) and support log locations.
 
-1. Python workflow smoke test
-   - Build and stage with `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release`.
-   - Reload pyRevit.
-   - Open a model with an active document.
-   - Click `Excel Exporter Importer` and confirm the Python workflow chooser appears.
+### Release Regression Checks
 
-2. Export schedules smoke test
-   - In the Python workflow, choose `Export Schedules`.
-   - Select at least one known-good schedule and complete export.
-   - Confirm the file is created and opens in Excel.
+Before widening rollout beyond a pilot group:
 
-3. Import smoke test
-   - Start from a workbook created by the add-in in bidirectional mode.
-   - Change one writable value only.
-   - In the Python workflow, choose `Import Workbook` and import the updated sheet.
-   - Confirm the updated value appears in Revit.
+1. Confirm Spectrum's `data.panel` Axis command opens the workflow chooser.
+2. Run one successful schedule export and one successful import; confirm the result dialog shows status, requested/succeeded/failed counts, and log file locations.
+3. Force one known failure path (e.g., locked workbook on import or `PW_AXIS_HOME` pointing to an empty directory) and confirm the alert includes next steps and support log paths.
+4. Confirm `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\axis-ui.log` and `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\axis-backend.log` share a matching `operationId`.
+5. Validate rollback by closing Revit, uninstalling the current **Pascall-Watson Axis** release, installing a previously known-good `Axis.msi`, and reopening Revit.
 
-4. Failure-path smoke test
-   - If the launcher fails, confirm the pyRevit alert reports the DLL path it loaded or the paths it searched, then follow the suggested rebuild and reload steps.
+## Limitations
 
-### Sprint 5 regression checks
+### Read-Only Parameters
 
-Run these checks before widening rollout beyond a pilot group:
+Some Revit parameters are read-only when controlled by Revit. Editing those cells in Excel will not update Revit. Read-only parameters are shaded gray and locked during export so they are easy to distinguish.
 
-1. Confirm `Excel Exporter Importer` still opens the Python chooser.
-2. Run one successful schedule export and one successful import. Confirm the result dialog includes a status, requested/succeeded/failed counts, and log file locations.
-3. Force one known failure path, such as selecting a locked workbook for import or temporarily removing the staged DLL. Confirm the alert includes next steps and the support log paths.
-4. Check `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\axis-ui.log` and `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\axis-backend.log` for a matching `operationId` on the failed or successful workflow.
-5. Validate rollback by restoring a previously known-good staged payload and reloading pyRevit.
+### Import Constraints
 
-## Description
-
-Axis allows you to manage Revit schedule data outside of Revit. Export schedules to an Excel workbook, modify writable values in Excel (or other compatible spreadsheets), and import the workbook back into Revit to update the model.
-
-## Addin limitations
-
-### Read-only
-
-Some Revit parameters are considered "read-only" when their value is controlled by Revit. You will not be able to modify this type of parameter even if you modify it in the Excel file because you are not authorized to write in these parameters. Read-only parameters are colored gray and locked when exported to Excel so that you can distinguish them from others.
-
-### Import constraints
-
-The import works only with files that have been exported in bidirectional mode using this add-in. The schedules are therefore not all importable.
-
-Once the file has been exported, you can only modify the existing data in the fields generated during the export. Adding rows / columns will not work because they will not be recognized by Revit. However, you can fill in empty fields as long as they belong to a row / column generated by the export tool.
+Import only supports workbooks exported in bidirectional mode by Axis, so not all schedules are importable. Only existing exported rows and columns are recognised on import; adding rows or columns will be ignored, though filling previously empty cells within exported rows/columns is supported.

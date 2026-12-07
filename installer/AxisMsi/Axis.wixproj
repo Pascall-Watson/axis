@@ -9,7 +9,7 @@
 
   Prerequisites:
     Stage the decoupled payload first via:
-      .\scripts\Build-PyRevitHybrid.ps1 -Configuration Release -StageTarget Decoupled
+      .\scripts\Build-PyRevitHybrid.ps1 -Configuration Release
 
   Build:
     dotnet build installer\AxisMsi\Axis.wixproj -c Release
@@ -57,7 +57,7 @@
   <Target Name="ValidateAxisStagingRoot" BeforeTargets="HarvestDirectory">
     <Error
       Condition="!Exists('$(AxisStagingRoot)\manifest.json') Or !Exists('$(AxisStagingRoot)\Defaults\ParametersSettings.xml') Or !Exists('$(AxisStagingRoot)\Bin')"
-      Text="Axis decoupled staging payload not found under '$(AxisStagingRoot)'. Run .\scripts\Build-PyRevitHybrid.ps1 -StageTarget Decoupled first." />
+      Text="Axis decoupled staging payload not found under '$(AxisStagingRoot)'. Run .\scripts\Build-PyRevitHybrid.ps1 -Configuration Release first." />
   </Target>
 
 </Project>
