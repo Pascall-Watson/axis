@@ -281,6 +281,48 @@ namespace ExcelExporterImporter.Tests
             }
         }
 
+        [Fact]
+        public void BuildScript_DefaultsToDecoupledAndRemovesLegacyExtensionStaging()
+        {
+            var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
+            var buildScriptPath = Path.Combine(repoRoot, "scripts", "Build-PyRevitHybrid.ps1");
+            Assert.True(File.Exists(buildScriptPath), $"Build script not found at {buildScriptPath}");
+            Assert.False(Directory.Exists(Path.Combine(repoRoot, "axis", "axis.extension")), "Legacy axis/axis.extension directory should be removed.");
+
+            var buildScriptContent = File.ReadAllText(buildScriptPath);
+            Assert.DoesNotContain("axis.extension", buildScriptContent, StringComparison.OrdinalIgnoreCase);
+
+            var psCommand =
+                "$ErrorActionPreference = 'Stop'; " +
+                "$tokens = $null; $errors = $null; " +
+                "$ast = [System.Management.Automation.Language.Parser]::ParseFile($env:AXIS_TEST_BUILD_SCRIPT, [ref]$tokens, [ref]$errors); " +
+                "if ($errors.Count -gt 0) { throw ($errors | Out-String) }; " +
+                "$stageParam = $ast.ParamBlock.Parameters | Where-Object { $_.Name.VariablePath.UserPath -eq 'StageTarget' }; " +
+                "if (-not $stageParam) { throw 'StageTarget parameter not found.' }; " +
+                "$defaultVal = $stageParam.DefaultValue.Value; " +
+                "$validateSet = $stageParam.Attributes | Where-Object { $_.TypeName.Name -eq 'ValidateSet' }; " +
+                "$allowed = @($validateSet.PositionalArguments | ForEach-Object { $_.Value }); " +
+                "@{ default = $defaultVal; allowed = $allowed } | ConvertTo-Json -Compress";
+
+            var (exitCode, stdout, stderr) = RunPowerShellCommand(
+                psCommand,
+                new Dictionary<string, string>
+                {
+                    ["AXIS_TEST_BUILD_SCRIPT"] = buildScriptPath,
+                });
+
+            Assert.True(exitCode == 0, $"PowerShell AST inspection failed (exit {exitCode}). stdout: {stdout} stderr: {stderr}");
+
+            using var doc = JsonDocument.Parse(stdout.Trim());
+            Assert.Equal("Decoupled", doc.RootElement.GetProperty("default").GetString());
+
+            var allowedElement = doc.RootElement.GetProperty("allowed");
+            var allowedValues = allowedElement.ValueKind == JsonValueKind.Array
+                ? allowedElement.EnumerateArray().Select(e => e.GetString()).ToArray()
+                : new[] { allowedElement.GetString() };
+            Assert.Equal(new[] { "Decoupled" }, allowedValues);
+        }
+
         private static MetadataLoadContext CreateMetadataLoadContext(out Assembly targetAssembly)
         {
             var repoRoot = GetAssemblyMetadata("AxisRepoRoot");

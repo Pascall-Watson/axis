@@ -2,27 +2,29 @@
 
 ## Scope
 
-This guide covers staged rollout and support of the pyRevit extension deployment introduced in Sprint 5. The extension entrypoint is the Python workflow.
+This guide covers decoupled backend rollout, packaging (`Axis.msi`), and support for Pascall-Watson Axis. The pyRevit UI (`data.panel`) is hosted in `Pascall-Watson/spectrum`; this repository provides the versioned C# backend (`ExcelExporterImporter`) and per-machine `Axis.msi` installer.
 
 ## Pilot rollout
 
 Use a conservative rollout sequence.
 
-1. Build and stage the extension with `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release`.
-2. Confirm the staged payloads exist under `axis/axis.extension/bin/Revit2024`, `axis/axis.extension/bin/Revit2025`, `axis/axis.extension/bin/Revit2026`, and `axis/axis.extension/bin/Revit2027`.
-3. Pick a small pilot group with known-good test models and one support contact who can collect logs.
-4. Communicate rollback steps (restore staged payload + reload pyRevit) before pilot starts.
+1. Build, stage, and package the decoupled backend with `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -Version <x.y.z.w> -BuildMsi` (or omit `-BuildMsi` for local `staging/axis` testing).
+2. Confirm the staged payload exists under `staging/axis`:
+   - `staging/axis/manifest.json`
+   - `staging/axis/Defaults/ParametersSettings.xml`
+   - `staging/axis/Bin/Revit2024`, `staging/axis/Bin/Revit2025`, `staging/axis/Bin/Revit2026`, and `staging/axis/Bin/Revit2027`
+3. Deploy `Axis.msi` to a small pilot group with known-good test models and one support contact who can collect logs (or use `PW_AXIS_HOME` pointing to `staging/axis` in developer testing).
+4. Communicate rollback steps (reinstall previous `Axis.msi` + restart Revit) before pilot starts.
 5. Require the pilot group to report the operation ID shown in the result dialog for any failure or unexpected skip.
 
 ## Rollback
 
-Rollback is file-based and does not require code changes.
+Rollback is installer-based (or environment-based in dev) and does not require code changes.
 
 1. Close Revit.
-2. Restore the last known-good staged payload under `axis/axis.extension/bin/Revit20xx` for the affected version.
-3. Reload pyRevit.
-4. If the Python workflow still appears unstable, keep the rolled-back staged payload active until investigation is complete.
-5. Keep the failed payload available for investigation until the support logs have been collected.
+2. Reinstall the last known-good `Axis.msi` (or in local development, repoint `PW_AXIS_HOME` to a known-good `staging/axis` payload or unset `PW_AXIS_HOME` to use the installed MSI).
+3. Reopen Revit and verify Spectrum's `data.panel` loads the expected backend version.
+4. Keep the failed payload and support logs available for investigation until triage is complete.
 
 ## Log collection
 
@@ -46,14 +48,14 @@ The log line format is `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [Component] key="value" 
 
 ### DLL not found or assembly load failure
 
-1. Confirm Pascall-Watson Axis is installed under `C:\Program Files\Pascall-Watson\Axis\Bin\Revit20xx\` and registered in `HKLM\SOFTWARE\Pascall-Watson\Axis\InstallPath` (or for local development, rebuild with `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release` or set `PW_AXIS_HOME`).
+1. Confirm Pascall-Watson Axis is installed under `C:\Program Files\Pascall-Watson\Axis\Bin\Revit20xx\` and registered in `HKLM\SOFTWARE\Pascall-Watson\Axis\InstallPath` (or for local development, run `./scripts/Build-PyRevitHybrid.ps1 -Configuration Release` and set `PW_AXIS_HOME` to `staging\axis`).
 2. Confirm the matching DLL exists for the active Revit version:
-   - `Revit2024/ExcelExporterImporter.2024.dll`
-   - `Revit2025/ExcelExporterImporter.2025.dll`
-   - `Revit2026/ExcelExporterImporter.2026.dll`
-   - `Revit2027/ExcelExporterImporter.2027.dll`
-3. Reload pyRevit.
-4. If the issue persists, collect `axis-ui.log` and confirm the searched paths in the alert match the expected install or staged payload.
+   - `Bin/Revit2024/ExcelExporterImporter.2024.dll`
+   - `Bin/Revit2025/ExcelExporterImporter.2025.dll`
+   - `Bin/Revit2026/ExcelExporterImporter.2026.dll`
+   - `Bin/Revit2027/ExcelExporterImporter.2027.dll`
+3. Restart Revit (required if `PW_AXIS_HOME` was changed) or reload pyRevit.
+4. If the issue persists, collect `axis-ui.log` and confirm the searched paths in the alert match the expected install or `PW_AXIS_HOME` payload.
 
 ### Import failed because workbook is locked
 
@@ -66,33 +68,34 @@ The log line format is `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [Component] key="value" 
 1. Review the result dialog counts first.
 2. Search both logs for the operation ID.
 3. Check whether the skipped items were missing from the workbook, read-only by design, or absent from the active Revit model.
-4. If production work is blocked, restore the previous staged payload and reload pyRevit while investigating.
+4. If production work is blocked, reinstall the previous known-good `Axis.msi` and reopen Revit while investigating.
 
 ## Regression checks
 
 Run these checks for every release candidate.
 
-1. Python workflow opens and completes one schedule export.
-2. Python workflow completes one import from a workbook exported by the tool.
-3. Failure alert shows support log paths when the staged DLL is missing.
+1. Spectrum's `data.panel` Axis workflow opens and completes one schedule export.
+2. Workflow completes one import from a workbook exported by the tool.
+3. Failure alert shows support log paths when the backend DLL cannot be resolved.
 4. Both `axis-ui.log` and `axis-backend.log` receive new entries under `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs`.
 
 ## Automated tests and limits
 
-Automated coverage in this repo is intentionally limited to pure support, configuration, path resolution, and result-formatting logic that does not require a live Revit process or Revit API document.
+Automated coverage in this repo is intentionally limited to pure support, configuration, path resolution, build/staging contract, and result-formatting logic that does not require a live Revit process or Revit API document.
 
 What is automated:
 
 1. Structured log message formatting and `SupportLog` path / override / rotation configuration (`ExcelExporterImporter.Tests`).
 2. `ParametersSettings.xml` 4-tier lookup and machine/user JSON config persistence (`ExcelExporterImporter.Tests`).
 3. Operation result metadata behavior for cancellation and support context display fields (`ExcelExporterImporter.Tests`).
-4. Public CLR interop contract & `InteropContractVersion` (`"1.0"`) reflection verification against the compiled backend assembly (`ExcelExporterImporter.Tests/InteropContractTests.cs`).
-5. Python loader discovery order, `axis-ui.log` rotation/format, and JSON settings hygiene (`axis/tests/test_axis_paths.py`).
+4. Public CLR interop contract, `InteropContractVersion` (`"1.0"`), manifest generation, and decoupled-only build script contract (`ExcelExporterImporter.Tests/InteropContractTests.cs`).
+
+*(Python UI loader, settings, and `axis-ui.log` tests live alongside the Spectrum-hosted UI in `Pascall-Watson/spectrum`.)*
 
 What remains manual:
 
 1. Revit document inventory and workbook inspection against live models.
 2. Export and import workflows that require Revit API transactions.
-3. pyRevit UI interaction and dialog behavior.
+3. Spectrum `data.panel` pyRevit UI interaction and dialog behavior.
 
 This split is deliberate. It keeps the automated tests stable in CI while leaving Revit-hosted behavior in the documented manual regression pack.

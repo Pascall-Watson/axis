@@ -3,8 +3,8 @@ param(
     [string]$Configuration = "Release",
     [string[]]$RevitVersions = @("2024", "2025", "2026", "2027"),
     [string]$DependenciesRootBase = "",
-    [ValidateSet("Extension", "Decoupled", "Both")]
-    [string]$StageTarget = "Extension",
+    [ValidateSet("Decoupled")]
+    [string]$StageTarget = "Decoupled",
     [string]$DecoupledOutputRoot = "",
     [string]$Version = "1.0.0.0",
     [string]$BuildId = "",
@@ -17,8 +17,6 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $projectDir = Join-Path $repoRoot "ExcelExporterImporter"
 $defaultsSourceFile = Join-Path $repoRoot "Defaults\ParametersSettings.xml"
-$extensionRoot = Join-Path $repoRoot "axis\axis.extension"
-$extensionBin = Join-Path $extensionRoot "bin"
 
 if ([string]::IsNullOrWhiteSpace($DependenciesRootBase)) {
     $DependenciesRootBase = Join-Path $repoRoot "dependencies"
@@ -40,13 +38,6 @@ if ([string]::IsNullOrWhiteSpace($BuildId)) {
 if (!(Test-Path $defaultsSourceFile)) {
     throw "Hoisted default ParametersSettings.xml not found at: $defaultsSourceFile"
 }
-
-if ($BuildMsi -and $StageTarget -eq "Extension") {
-    throw "-BuildMsi requires -StageTarget Decoupled or Both."
-}
-
-$stageExtension = ($StageTarget -eq "Extension" -or $StageTarget -eq "Both")
-$stageDecoupled = ($StageTarget -eq "Decoupled" -or $StageTarget -eq "Both")
 
 # Map versions to their target frameworks (aligned with pyRevit 7)
 $versionInfo = @{
@@ -92,12 +83,10 @@ if (!(Test-Path $manifestHelpersPath)) {
 }
 . $manifestHelpersPath
 
-if ($stageDecoupled) {
-    if (Test-Path $DecoupledOutputRoot) {
-        Remove-Item -Path $DecoupledOutputRoot -Recurse -Force
-    }
-    New-Item -ItemType Directory -Path (Join-Path $DecoupledOutputRoot "Bin") -Force | Out-Null
+if (Test-Path $DecoupledOutputRoot) {
+    Remove-Item -Path $DecoupledOutputRoot -Recurse -Force
 }
+New-Item -ItemType Directory -Path (Join-Path $DecoupledOutputRoot "Bin") -Force | Out-Null
 
 $failedVersions = @()
 $skippedVersions = @()
@@ -141,17 +130,9 @@ foreach ($revitVersion in $RevitVersions) {
         continue
     }
 
-    if ($stageExtension) {
-        $targetDir = Join-Path $extensionBin "Revit$revitVersion"
-        Copy-VersionBinaries -SourceDir $sourceDir -TargetDir $targetDir
-        Write-Host "Staged Revit $revitVersion binaries to $targetDir" -ForegroundColor Green
-    }
-
-    if ($stageDecoupled) {
-        $decoupledBinDir = Join-Path $DecoupledOutputRoot "Bin\Revit$revitVersion"
-        Copy-VersionBinaries -SourceDir $sourceDir -TargetDir $decoupledBinDir
-        Write-Host "Staged Revit $revitVersion decoupled binaries to $decoupledBinDir" -ForegroundColor Green
-    }
+    $decoupledBinDir = Join-Path $DecoupledOutputRoot "Bin\Revit$revitVersion"
+    Copy-VersionBinaries -SourceDir $sourceDir -TargetDir $decoupledBinDir
+    Write-Host "Staged Revit $revitVersion decoupled binaries to $decoupledBinDir" -ForegroundColor Green
 
     $stagedVersions += $revitVersion
 }
@@ -168,24 +149,17 @@ if ($stagedVersions.Count -eq 0) {
     throw "No Revit versions were staged."
 }
 
-if ($stageExtension) {
-    Stage-HoistedDefaults -RootDir $extensionRoot -DefaultsXmlPath $defaultsSourceFile
-    Write-Host "Hybrid axis extension payload staged under: $extensionBin" -ForegroundColor Green
-}
-
-if ($stageDecoupled) {
-    $interopSourcePath = Join-Path $projectDir "Interop\ExcelExporterImporterInterop.cs"
-    $interopContractVersion = Get-InteropContractVersion -InteropSourcePath $interopSourcePath
-    Stage-HoistedDefaults -RootDir $DecoupledOutputRoot -DefaultsXmlPath $defaultsSourceFile
-    $manifestPath = Write-ManifestJson `
-        -RootDir $DecoupledOutputRoot `
-        -ManifestVersion $Version `
-        -ManifestBuildId $BuildId `
-        -ManifestInteropContractVersion $interopContractVersion `
-        -ManifestInstallPath $InstallPath `
-        -SupportedVersions $stagedVersions
-    Write-Host "Decoupled Axis payload staged under: $DecoupledOutputRoot (manifest: $manifestPath, interopContractVersion: $interopContractVersion)" -ForegroundColor Green
-}
+$interopSourcePath = Join-Path $projectDir "Interop\ExcelExporterImporterInterop.cs"
+$interopContractVersion = Get-InteropContractVersion -InteropSourcePath $interopSourcePath
+Stage-HoistedDefaults -RootDir $DecoupledOutputRoot -DefaultsXmlPath $defaultsSourceFile
+$manifestPath = Write-ManifestJson `
+    -RootDir $DecoupledOutputRoot `
+    -ManifestVersion $Version `
+    -ManifestBuildId $BuildId `
+    -ManifestInteropContractVersion $interopContractVersion `
+    -ManifestInstallPath $InstallPath `
+    -SupportedVersions $stagedVersions
+Write-Host "Decoupled Axis payload staged under: $DecoupledOutputRoot (manifest: $manifestPath, interopContractVersion: $interopContractVersion)" -ForegroundColor Green
 
 if ($BuildMsi) {
     $wixProjectPath = Join-Path $repoRoot "installer\AxisMsi\Axis.wixproj"
