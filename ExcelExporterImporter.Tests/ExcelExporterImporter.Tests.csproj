@@ -48,5 +48,13 @@
     <Compile Include="..\ExcelExporterImporter\Support\SupportLog.cs" Link="Support\SupportLog.cs" />
     <Compile Include="..\ExcelExporterImporter\Interop\BackendDto.cs" Link="Interop\BackendDto.cs" />
     <Compile Include="..\ExcelExporterImporter\Common\Progress.cs" Link="Common\Progress.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\Constants.cs" Link="Common\Constants.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\Styles.cs" Link="Common\Styles.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\WorksheetExtensions.cs" Link="Common\WorksheetExtensions.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\Spreadsheet\SpreadsheetAddress.cs" Link="Common\Spreadsheet\SpreadsheetAddress.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\Spreadsheet\SpreadsheetStyles.cs" Link="Common\Spreadsheet\SpreadsheetStyles.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\Spreadsheet\SpreadsheetModel.cs" Link="Common\Spreadsheet\SpreadsheetModel.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\Spreadsheet\OoxmlSpreadsheetWriter.cs" Link="Common\Spreadsheet\OoxmlSpreadsheetWriter.cs" />
+    <Compile Include="..\ExcelExporterImporter\Common\Spreadsheet\OoxmlSpreadsheetReader.cs" Link="Common\Spreadsheet\OoxmlSpreadsheetReader.cs" />
   </ItemGroup>
 </Project>

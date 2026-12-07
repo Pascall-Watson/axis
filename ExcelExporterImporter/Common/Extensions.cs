@@ -1,7 +1,5 @@
 ﻿using System.IO;
 
-//using OfficeOpenXml.Table;
-
 namespace ExcelExporterImporter.Common
 {
     public static class Extensions

@@ -7,10 +7,10 @@ using System.Text.RegularExpressions;
 using System.Threading;
 using Autodesk.Revit.DB;
 using ExcelExporterImporter.Common;
+using ExcelExporterImporter.Common.Spreadsheet;
 using ExcelExporterImporter.Configuration;
 using ExcelExporterImporter.Interop;
 using ExcelExporterImporter.Support;
-using OfficeOpenXml;
 
 namespace ExcelExporterImporter.Services
 {
@@ -55,17 +55,17 @@ namespace ExcelExporterImporter.Services
 
             var schedulesInModel = BuildScheduleLookup(document);
 
-            using (var package = new ExcelPackage(new FileInfo(filePath)))
+            using (var workbook = SpreadsheetWorkbook.OpenReadOnly(filePath))
             {
-                foreach (var worksheet in package.Workbook.Worksheets)
+                foreach (var worksheet in workbook.Worksheets)
                 {
-                    var uniqueId = Convert.ToString(worksheet.Cells[1, 1].Value);
+                    var uniqueId = Convert.ToString(worksheet.GetCellValue(1, 1));
 
                     if (Constants.LegendUniqueId == uniqueId)
                     {
                         isValid = true;
                     }
-                    else if (schedulesInModel.ContainsKey(uniqueId))
+                    else if (!string.IsNullOrEmpty(uniqueId) && schedulesInModel.ContainsKey(uniqueId))
                     {
                         isValid = true;
                         var schedule = schedulesInModel[uniqueId];
@@ -156,11 +156,11 @@ namespace ExcelExporterImporter.Services
             if (request == null || string.IsNullOrEmpty(request.WorkbookFilePath) || request.ItemUniqueIds == null)
                 return 1;
 
-            using (var package = new ExcelPackage(new FileInfo(request.WorkbookFilePath)))
+            using (var workbook = SpreadsheetWorkbook.OpenReadOnly(request.WorkbookFilePath))
             {
                 var selectedIds = new HashSet<string>(request.ItemUniqueIds);
-                var worksheets = package.Workbook.Worksheets
-                    .Where(worksheet => selectedIds.Contains(Convert.ToString(worksheet.Cells[1, 1].Value)))
+                var worksheets = workbook.Worksheets
+                    .Where(worksheet => selectedIds.Contains(Convert.ToString(worksheet.GetCellValue(1, 1))))
                     .ToList();
 
                 var rowCounts = worksheets.Sum(GetImportWorkUnits);
@@ -191,10 +191,10 @@ namespace ExcelExporterImporter.Services
             var succeededCount = 0;
             var skippedCount = 0;
 
-            using (var package = new ExcelPackage(new FileInfo(request.OutputFilePath)))
+            using (var workbook = SpreadsheetWorkbook.OpenOrCreate(request.OutputFilePath))
             {
                 var worksheetNames = new HashSet<string>(
-                    package.Workbook.Worksheets.Select(worksheet => worksheet.Name),
+                    workbook.Worksheets.Select(worksheet => worksheet.Name),
                     StringComparer.OrdinalIgnoreCase);
                 var scheduleExporter = new ScheduleExporter(cancellationToken);
 
@@ -219,7 +219,7 @@ namespace ExcelExporterImporter.Services
 
                     try
                     {
-                        var worksheet = package.Workbook.Worksheets.Add(worksheetName);
+                        var worksheet = workbook.AddWorksheet(worksheetName);
                         scheduleExporter.ExportViewSchedule(document, schedule, worksheet, parametersSettings);
                         succeededCount++;
                     }
@@ -244,11 +244,11 @@ namespace ExcelExporterImporter.Services
                 {
                     var legendName = SanitizeWorksheetName(Resources.clLegend, worksheetNames);
                     worksheetNames.Add(legendName);
-                    var legendWorksheet = package.Workbook.Worksheets.Add(legendName);
+                    var legendWorksheet = workbook.AddWorksheet(legendName);
                     ColorLegend.Add(legendWorksheet);
                 }
 
-                package.Save();
+                workbook.Save();
             }
 
             return CompleteResult(requestedCount, succeededCount, skippedCount, errors, warnings);
@@ -281,16 +281,16 @@ namespace ExcelExporterImporter.Services
             var succeededCount = 0;
             var skippedCount = 0;
 
-            using (var package = new ExcelPackage(workbookFile))
+            using (var workbook = SpreadsheetWorkbook.OpenReadOnly(workbookFile.FullName))
             {
-                var selectedWorksheets = package.Workbook.Worksheets
-                    .Where(worksheet => requestedIds.Contains(Convert.ToString(worksheet.Cells[1, 1].Value)))
+                var selectedWorksheets = workbook.Worksheets
+                    .Where(worksheet => requestedIds.Contains(Convert.ToString(worksheet.GetCellValue(1, 1))))
                     .ToList();
 
                 if (selectedWorksheets.Count == 0)
                     return Fail("None of the selected workbook items were found in the workbook.", request.ItemUniqueIds.Count);
 
-                var discoveredIds = new HashSet<string>(selectedWorksheets.Select(worksheet => Convert.ToString(worksheet.Cells[1, 1].Value)));
+                var discoveredIds = new HashSet<string>(selectedWorksheets.Select(worksheet => Convert.ToString(worksheet.GetCellValue(1, 1))));
                 foreach (var missingId in requestedIds.Where(id => !discoveredIds.Contains(id)))
                 {
                     warnings.Add("Selected workbook item was not found and was skipped: " + missingId);
@@ -304,7 +304,7 @@ namespace ExcelExporterImporter.Services
                     if (cancellationToken.IsCancellationRequested)
                         return OperationResult.Cancelled;
 
-                    var uniqueId = Convert.ToString(worksheet.Cells[1, 1].Value);
+                    var uniqueId = Convert.ToString(worksheet.GetCellValue(1, 1));
 
                     if (schedulesInModel.ContainsKey(uniqueId))
                     {
@@ -350,18 +350,18 @@ namespace ExcelExporterImporter.Services
             return new CallbackProgress(callback, maxValue);
         }
 
-        private static int GetImportWorkUnits(ExcelWorksheet worksheet)
+        private static int GetImportWorkUnits(SpreadsheetWorksheet worksheet)
         {
             if (worksheet == null || worksheet.Dimension == null)
                 return 0;
 
-            if (worksheet.Dimension.Rows < ScheduleImportFirstDataRow)
+            if (worksheet.Dimension.EndRow < ScheduleImportFirstDataRow)
                 return 0;
 
             var count = 0;
-            for (var rowIndex = ScheduleImportFirstDataRow; rowIndex <= worksheet.Dimension.Rows; rowIndex++)
+            for (var rowIndex = ScheduleImportFirstDataRow; rowIndex <= worksheet.Dimension.EndRow; rowIndex++)
             {
-                if (!string.IsNullOrEmpty(Convert.ToString(worksheet.Cells[rowIndex, 1].Value)))
+                if (!string.IsNullOrEmpty(Convert.ToString(worksheet.GetCellValue(rowIndex, 1))))
                     count++;
             }
 

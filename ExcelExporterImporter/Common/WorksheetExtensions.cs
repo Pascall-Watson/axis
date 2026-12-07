@@ -1,10 +1,10 @@
-﻿using OfficeOpenXml;
+using ExcelExporterImporter.Common.Spreadsheet;
 
 namespace ExcelExporterImporter.Common
 {
     internal static class WorksheetExtensions
     {
-        public static void ApplyDefaultProtection(this ExcelWorksheet worksheet)
+        public static void ApplyDefaultProtection(this SpreadsheetWorksheet worksheet)
         {
             worksheet.Protection.IsProtected = true;
 

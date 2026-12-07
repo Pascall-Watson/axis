@@ -1,4 +1,5 @@
 ﻿using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using log4net.Config;
 
@@ -20,3 +21,4 @@ using log4net.Config;
 
 [assembly: Guid("5C4B1590-780E-4732-A080-732AE5AF249F")]
 [assembly: XmlConfigurator(Watch = true)]
+[assembly: InternalsVisibleTo("ExcelExporterImporter.Tests")]
