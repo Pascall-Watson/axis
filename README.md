@@ -186,7 +186,7 @@ Use this sequence when validating a decoupled Axis backend build against Spectru
 If a backend release needs to be rolled back:
 
 1. Close Revit.
-2. Reinstall the previous known-good `Axis.msi` (or in local development, repoint `PW_AXIS_HOME` to a known-good `staging\axis` payload or unset `PW_AXIS_HOME` to fall back to the installed MSI).
+2. Uninstall the current **Pascall-Watson Axis** release (required because `Axis.msi` sets `AllowDowngrades="no"` and blocks installing an older version over a newer one), then install the previous known-good `Axis.msi` (or in local development, repoint `PW_AXIS_HOME` to a known-good `staging\axis` payload or unset `PW_AXIS_HOME` to fall back to the installed MSI).
 3. Reopen Revit and verify Spectrum's `data.panel` loads the expected backend version.
 
 ### Manual smoke tests
@@ -220,7 +220,7 @@ Run these checks before widening rollout beyond a pilot group:
 2. Run one successful schedule export and one successful import. Confirm the result dialog includes a status, requested/succeeded/failed counts, and log file locations.
 3. Force one known failure path, such as selecting a locked workbook for import or temporarily pointing `PW_AXIS_HOME` to an empty directory. Confirm the alert includes next steps and the support log paths.
 4. Check `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\axis-ui.log` and `%LOCALAPPDATA%\Pascall-Watson\Axis\Logs\axis-backend.log` for a matching `operationId` on the failed or successful workflow.
-5. Validate rollback by reinstalling a previously known-good `Axis.msi` and reopening Revit.
+5. Validate rollback by closing Revit, uninstalling the current **Pascall-Watson Axis** release, installing a previously known-good `Axis.msi`, and reopening Revit.
 
 ## Description
 

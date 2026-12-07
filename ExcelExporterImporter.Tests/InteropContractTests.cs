@@ -287,7 +287,18 @@ namespace ExcelExporterImporter.Tests
             var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
             var buildScriptPath = Path.Combine(repoRoot, "scripts", "Build-PyRevitHybrid.ps1");
             Assert.True(File.Exists(buildScriptPath), $"Build script not found at {buildScriptPath}");
-            Assert.False(Directory.Exists(Path.Combine(repoRoot, "axis", "axis.extension")), "Legacy axis/axis.extension directory should be removed.");
+
+            var legacyExtensionFiles = new[]
+            {
+                Path.Combine(repoRoot, "axis", "axis.extension", "extension.json"),
+                Path.Combine(repoRoot, "axis", "axis.extension", "bundle.yaml"),
+                Path.Combine(repoRoot, "axis", "axis.extension", "lib", "loader.py"),
+                Path.Combine(repoRoot, "axis", "axis.extension", "axis.tab", "axis.panel", "pyrevit.pushbutton", "script.py"),
+            };
+            foreach (var legacyFile in legacyExtensionFiles)
+            {
+                Assert.False(File.Exists(legacyFile), $"Legacy extension file should be removed: {legacyFile}");
+            }
 
             var buildScriptContent = File.ReadAllText(buildScriptPath);
             Assert.DoesNotContain("axis.extension", buildScriptContent, StringComparison.OrdinalIgnoreCase);

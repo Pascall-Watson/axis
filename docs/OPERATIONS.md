@@ -14,7 +14,7 @@ Use a conservative rollout sequence.
    - `staging/axis/Defaults/ParametersSettings.xml`
    - `staging/axis/Bin/Revit2024`, `staging/axis/Bin/Revit2025`, `staging/axis/Bin/Revit2026`, and `staging/axis/Bin/Revit2027`
 3. Deploy `Axis.msi` to a small pilot group with known-good test models and one support contact who can collect logs (or use `PW_AXIS_HOME` pointing to `staging/axis` in developer testing).
-4. Communicate rollback steps (reinstall previous `Axis.msi` + restart Revit) before pilot starts.
+4. Communicate rollback steps (close Revit, uninstall the current `Axis.msi`, install the previous known-good `Axis.msi`, and reopen Revit) before pilot starts.
 5. Require the pilot group to report the operation ID shown in the result dialog for any failure or unexpected skip.
 
 ## Rollback
@@ -22,7 +22,7 @@ Use a conservative rollout sequence.
 Rollback is installer-based (or environment-based in dev) and does not require code changes.
 
 1. Close Revit.
-2. Reinstall the last known-good `Axis.msi` (or in local development, repoint `PW_AXIS_HOME` to a known-good `staging/axis` payload or unset `PW_AXIS_HOME` to use the installed MSI).
+2. Uninstall the current **Pascall-Watson Axis** release (required because `Axis.msi` sets `AllowDowngrades="no"` and blocks installing an older version over a newer one), then install the last known-good `Axis.msi` (or in local development, repoint `PW_AXIS_HOME` to a known-good `staging/axis` payload or unset `PW_AXIS_HOME` to use the installed MSI).
 3. Reopen Revit and verify Spectrum's `data.panel` loads the expected backend version.
 4. Keep the failed payload and support logs available for investigation until triage is complete.
 
@@ -68,7 +68,7 @@ The log line format is `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [Component] key="value" 
 1. Review the result dialog counts first.
 2. Search both logs for the operation ID.
 3. Check whether the skipped items were missing from the workbook, read-only by design, or absent from the active Revit model.
-4. If production work is blocked, reinstall the previous known-good `Axis.msi` and reopen Revit while investigating.
+4. If production work is blocked, close Revit, uninstall the current **Pascall-Watson Axis** release, install the previous known-good `Axis.msi`, and reopen Revit while investigating.
 
 ## Regression checks
 
