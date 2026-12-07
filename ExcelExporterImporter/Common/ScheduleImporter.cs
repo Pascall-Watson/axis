@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using Autodesk.Revit.DB;
-using OfficeOpenXml;
+using ExcelExporterImporter.Common.Spreadsheet;
 
 namespace ExcelExporterImporter.Common
 {
@@ -29,12 +29,16 @@ namespace ExcelExporterImporter.Common
         /// <param name="schedule"></param>
         /// <param name="progress"></param>
         /// <param name="parametersSettings"></param>
-        public void ImportViewSchedule(Document doc, ExcelWorksheet worksheet, ViewSchedule schedule, Progress progress,
+        internal void ImportViewSchedule(Document doc, SpreadsheetWorksheet worksheet, ViewSchedule schedule, Progress progress,
             ParametersSettings parametersSettings)
         {
+            var dim = worksheet?.Dimension;
+            if (dim == null)
+                return;
+
             var iColStart = 3;
-            var cols = worksheet.Dimension.Columns; //Indicates the number of columns the table has
-            var rows = worksheet.Dimension.Rows; //Indicates the number of rows the table has
+            var cols = dim.EndColumn; //Indicates the number of columns the table has
+            var rows = dim.EndRow; //Indicates the number of rows the table has
             var fields = new Dictionary<int, ScheduleField>();
             var fieldsCount = schedule.Definition.GetFieldCount();
             //================Create a list with parameters that are read-only=========================
@@ -63,9 +67,10 @@ namespace ExcelExporterImporter.Common
                 //We will search the list of column names in excel
                 for (var columnIndex = iColStart; columnIndex <= cols; columnIndex++)
                 {
-                    var columnName = Convert.ToString(worksheet.Cells[FieldHeaderRow, columnIndex].Value);
+                    var columnName = Convert.ToString(worksheet.GetCellValue(FieldHeaderRow, columnIndex));
                     //Validate the column name is valid with the names of nomanclature
-                    if (fieldDictionary.ContainsKey(columnName)) fields.Add(columnIndex, fieldDictionary[columnName]);
+                    if (!string.IsNullOrEmpty(columnName) && fieldDictionary.ContainsKey(columnName))
+                        fields.Add(columnIndex, fieldDictionary[columnName]);
                 }
 
                 var transaction = new Transaction(doc);
@@ -82,9 +87,10 @@ namespace ExcelExporterImporter.Common
                         }
 
                         //We validate that the line has an id
-                        if (string.IsNullOrEmpty(Convert.ToString(worksheet.Cells[rowIndex, 1].Value))) continue;
+                        var idValue = Convert.ToString(worksheet.GetCellValue(rowIndex, 1));
+                        if (string.IsNullOrEmpty(idValue)) continue;
                         //We validate that the id is good
-                        var element = doc.GetElement((string) worksheet.Cells[rowIndex, 1].Value);
+                        var element = doc.GetElement(idValue);
                         if (element != null)
                         {
                             progress?.SetStatus(
@@ -93,8 +99,7 @@ namespace ExcelExporterImporter.Common
                             var pElement = RevitUtilities.GetElementPhase(doc, element);
                             foreach (var scheduleField in fields)
                             {
-                                var cellVal = worksheet.Cells[rowIndex, scheduleField.Key].Value;
-                                var parameterId = scheduleField.Value.ParameterId;
+                                var cellVal = worksheet.GetCellValue(rowIndex, scheduleField.Key);
 
                                 //We call the method that will get the parameters associated with the cell
                                 var parameter =

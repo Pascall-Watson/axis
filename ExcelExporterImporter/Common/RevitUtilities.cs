@@ -6,9 +6,7 @@ using System.Reflection;
 using Autodesk.Revit.DB;
 using Autodesk.Revit.DB.Architecture;
 using Autodesk.Revit.DB.Mechanical;
-using OfficeOpenXml;
-using OfficeOpenXml.FormulaParsing.Excel.Functions.Math;
-using OfficeOpenXml.Style;
+using ExcelExporterImporter.Common.Spreadsheet;
 using Floor = Autodesk.Revit.DB.Floor;
 
 namespace ExcelExporterImporter.Common
@@ -1173,375 +1171,57 @@ namespace ExcelExporterImporter.Common
             return null;
         }
 
-        /// <summary>
-        ///     A method that inserts a row at the end of the table indicating that this table can not be imported.
-        /// </summary>
-        /// <param name="worksheet"></param>
-        public static void InsertMsgNotBeImported(ExcelWorksheet worksheet)
-        {
-            var iColCnt = worksheet.Dimension.End.Column;
-            var iRowCnt = worksheet.Dimension.End.Row;
-            var row = iRowCnt + 1;
-            worksheet.Cells[row, 1, row, iColCnt].Merge = true;
-            worksheet.Cells[row, 1].Value = Resources.ThisSheetCanNotBeImported;
-            worksheet.Cells[row, 1, row, iColCnt].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[row, 1, row, iColCnt].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.MsgNotBeImported);
-            worksheet.Cells[row, 1, row, iColCnt].Style.Font.Color.SetColor(Styles.FontColor.MsgNotBeImported);
-        }
+        internal static void InsertMsgNotBeImported(SpreadsheetWorksheet worksheet) =>
+            WorksheetFormatting.InsertMsgNotBeImported(worksheet);
 
-        /// <summary>
-        ///     Method that locks all columns in a table
-        /// </summary>
-        /// <param name="worksheet"></param>
-        public static void LockAllColumns(ExcelWorksheet worksheet)
-        {
-            for (var x = 1; x <= worksheet.Dimension.End.Column; x++) LockColumn(worksheet, x);
-        }
+        internal static void LockAllColumns(SpreadsheetWorksheet worksheet) =>
+            WorksheetFormatting.LockAllColumns(worksheet);
 
-        /// <summary>
-        ///     Method that locks a column in an excel table
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iCol"></param>
-        public static void LockColumn(ExcelWorksheet worksheet, int iCol)
-        {
-            worksheet.Column(iCol).Style.Locked = true;
-            worksheet.Column(iCol).Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Column(iCol).Style.Fill.BackgroundColor.SetColor(Styles.BackgroundColor.CellLocked);
-            worksheet.Column(iCol).Style.Font.Color.SetColor(Styles.FontColor.CellLocked);
-        }
+        internal static void LockColumn(SpreadsheetWorksheet worksheet, int iCol) =>
+            WorksheetFormatting.LockColumn(worksheet, iCol);
 
-        /// <summary>
-        ///     Method that locks and formats an ElementType column
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iCol"></param>
-        public static void FormattingColElementType(ExcelWorksheet worksheet, int iCol)
-        {
-            worksheet.Column(iCol).Style.Locked = true;
-            worksheet.Column(iCol).Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Column(iCol).Style.Fill.BackgroundColor.SetColor(Styles.BackgroundColor.ColElementType);
-            worksheet.Column(iCol).Style.Font.Color.SetColor(Styles.FontColor.ColElementType);
-        }
+        internal static void FormattingColElementType(SpreadsheetWorksheet worksheet, int iCol) =>
+            WorksheetFormatting.FormattingColElementType(worksheet, iCol);
 
-        /// <summary>
-        ///     Modify the format of a formula column
-        /// </summary>
-        /// <param name="workbook"></param>
-        /// <param name="iCol"></param>
-        public static void FormattingColFormula(ExcelWorksheet worksheet, int iRowStart, int iRowEnd, int iCol)
-        {
-            worksheet.Cells[iRowStart, iCol, iRowEnd, iCol].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRowStart, iCol, iRowEnd, iCol].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.TypeFormula);
-            worksheet.Cells[iRowStart, iCol, iRowEnd, iCol].Style.Font.Color.SetColor(Styles.FontColor.TypeFormula);
-        }
+        internal static void FormattingColFormula(SpreadsheetWorksheet worksheet, int iRowStart, int iRowEnd, int iCol) =>
+            WorksheetFormatting.FormattingColFormula(worksheet, iRowStart, iRowEnd, iCol);
 
-        /// <summary>
-        ///     Format the cell that contains the warning for formulas
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRowStart"></param>
-        /// <param name="iColStart"></param>
-        /// <param name="iRowEnd"></param>
-        /// <param name="iColEnd"></param>
-        public static void FormattingRowWarningFormula(ExcelWorksheet worksheet, int iRowStart, int iColStart,
-            int iRowEnd, int iColEnd)
-        {
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.TypeFormula);
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Font.Color
-                .SetColor(Styles.FontColor.TypeFormula);
+        internal static void FormattingRowWarningFormula(SpreadsheetWorksheet worksheet, int iRowStart, int iColStart,
+            int iRowEnd, int iColEnd) =>
+            WorksheetFormatting.FormattingRowWarningFormula(worksheet, iRowStart, iColStart, iRowEnd, iColEnd);
 
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Border.Left.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Border.Left.Color
-                .SetColor(Styles.BorderColor.TypeFormula);
+        internal static void FormattingTheHeader(SpreadsheetWorksheet worksheet, int iRow) =>
+            WorksheetFormatting.FormattingTheHeader(worksheet, iRow);
 
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Border.Right.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Border.Right.Color
-                .SetColor(Styles.BorderColor.TypeFormula);
+        internal static void FormatingTable(SpreadsheetWorksheet worksheet) =>
+            WorksheetFormatting.FormatingTable(worksheet);
 
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Border.Top.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Border.Top.Color
-                .SetColor(Styles.BorderColor.TypeFormula);
+        internal static void AutoFitAllCol(SpreadsheetWorksheet worksheet) =>
+            WorksheetFormatting.AutoFitAllCol(worksheet);
 
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Border.Bottom.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRowStart, iColStart, iRowEnd, iColEnd].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.TypeFormula);
-        }
+        internal static void LockRow(SpreadsheetWorksheet worksheet, int iRow) =>
+            WorksheetFormatting.LockRow(worksheet, iRow);
 
-        /// <summary>
-        ///     Method that applies the formatting of the header
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRow"></param>
-        public static void FormattingTheHeader(ExcelWorksheet worksheet, int iRow)
-        {
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.Header);
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Color
-                .SetColor(Styles.FontColor.Header);
+        internal static void Unlock(SpreadsheetWorksheet worksheet, int iRow) =>
+            WorksheetFormatting.Unlock(worksheet, iRow);
 
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Left.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Left.Color
-                .SetColor(Styles.BorderColor.HeaderCell);
+        internal static void UnlockCell(SpreadsheetWorksheet worksheet, int iRow, int iCol) =>
+            WorksheetFormatting.UnlockCell(worksheet, iRow, iCol);
 
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Right.Style =
-                ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Right.Color
-                .SetColor(Styles.BorderColor.HeaderCell);
+        internal static void FormattingTheHeaderTypeField(SpreadsheetWorksheet worksheet, int iRow) =>
+            WorksheetFormatting.FormattingTheHeaderTypeField(worksheet, iRow);
 
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Top.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Top.Color
-                .SetColor(Styles.BorderColor.Header);
+        internal static void FormatingLevel1(SpreadsheetWorksheet worksheet, int iRow) =>
+            WorksheetFormatting.FormatingLevel1(worksheet, iRow);
 
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Style =
-                ExcelBorderStyle.Thick;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.Header);
+        internal static void FormatingLevel2(SpreadsheetWorksheet worksheet, int iRow) =>
+            WorksheetFormatting.FormatingLevel2(worksheet, iRow);
 
-            worksheet.Cells[iRow, 1].Style.Border.Left.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1].Style.Border.Left.Color.SetColor(Styles.BorderColor.Header);
+        internal static void FormatingTotalRow(SpreadsheetWorksheet worksheet, int iRow) =>
+            WorksheetFormatting.FormatingTotalRow(worksheet, iRow);
 
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Color
-                .SetColor(Styles.BorderColor.Header);
-        }
-
-        /// <summary>
-        ///     Method that formats the Excel table
-        /// </summary>
-        /// <param name="worksheet"></param>
-        public static void FormatingTable(ExcelWorksheet worksheet)
-        {
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Fill.PatternType =
-                ExcelFillStyle.Solid;
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.General);
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Font.Color
-                .SetColor(Styles.FontColor.General);
-
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Border.Top.Style =
-                ExcelBorderStyle.Thin;
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Border.Top.Color
-                .SetColor(Styles.BorderColor.Cell);
-
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Border.Bottom.Style =
-                ExcelBorderStyle.Thin;
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.Cell);
-
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Border.Left.Style =
-                ExcelBorderStyle.Thin;
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Border.Left.Color
-                .SetColor(Styles.BorderColor.Cell);
-
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Border.Right.Style =
-                ExcelBorderStyle.Thin;
-            worksheet.Cells[1, 1, worksheet.Dimension.Rows, worksheet.Dimension.Columns].Style.Border.Right.Color
-                .SetColor(Styles.BorderColor.Cell);
-        }
-
-        /// <summary>
-        ///     Automatic resize all columns
-        /// </summary>
-        /// <param name="worksheet"></param>
-        public static void AutoFitAllCol(ExcelWorksheet worksheet)
-        {
-            for (var x = 1; x <= worksheet.Dimension.End.Column; x++) worksheet.Column(x).AutoFit();
-        }
-
-        /// <summary>
-        ///     Method to lock a line
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRow"></param>
-        public static void LockRow(ExcelWorksheet worksheet, int iRow)
-        {
-            worksheet.Row(iRow).Style.Locked = true;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.CellLocked);
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Color
-                .SetColor(Styles.FontColor.CellLocked);
-        }
-
-        /// <summary>
-        ///     Unlocks all cells in a row
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRow"></param>
-        public static void Unlock(ExcelWorksheet worksheet, int iRow)
-        {
-            worksheet.Row(iRow).Style.Locked = false;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.CellUnlocked);
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Color
-                .SetColor(Styles.FontColor.CellUnlocked);
-        }
-
-        /// <summary>
-        ///     Unlocks a cell
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRow"></param>
-        /// <param name="iCol"></param>
-        public static void UnlockCell(ExcelWorksheet worksheet, int iRow, int iCol)
-        {
-            worksheet.Cells[iRow, iCol].Style.Locked = false;
-            worksheet.Cells[iRow, iCol].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRow, iCol].Style.Fill.BackgroundColor.SetColor(Styles.BackgroundColor.CellUnlocked);
-            worksheet.Cells[iRow, iCol].Style.Font.Color.SetColor(Styles.FontColor.CellUnlocked);
-        }
-
-        /// <summary>
-        ///     Formats the line that contains the value types
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRow"></param>
-        public static void FormattingTheHeaderTypeField(ExcelWorksheet worksheet, int iRow)
-        {
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.HeaderTypeField);
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Color
-                .SetColor(Styles.FontColor.HeaderTypeField);
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Italic = true;
-
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Left.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Left.Color
-                .SetColor(Styles.BorderColor.HeaderTypeFieldCell);
-
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Right.Style =
-                ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Right.Color
-                .SetColor(Styles.BorderColor.HeaderTypeFieldCell);
-
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Style =
-                ExcelBorderStyle.Medium;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.HeaderTypeField);
-
-            worksheet.Cells[iRow, 1].Style.Border.Left.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1].Style.Border.Left.Color.SetColor(Styles.BorderColor.HeaderTypeField);
-
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Color
-                .SetColor(Styles.BorderColor.HeaderTypeField);
-        }
-
-        /// <summary>
-        ///     Formats a line of subtotal level 1
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRow"></param>
-        public static void FormatingLevel1(ExcelWorksheet worksheet, int iRow)
-        {
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Locked = true;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Bold = true;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Color
-                .SetColor(Styles.FontColor.Level1);
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.Level1);
-
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Top.Style =
-                ExcelBorderStyle.Medium;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Top.Color
-                .SetColor(Styles.BorderColor.Level1);
-
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Style =
-                ExcelBorderStyle.Medium;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.Level1);
-
-            worksheet.Cells[iRow, 1].Style.Border.Left.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1].Style.Border.Left.Color.SetColor(Styles.BorderColor.Level1);
-
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Color
-                .SetColor(Styles.BorderColor.Level1);
-        }
-
-        /// <summary>
-        ///     Formats a line of subtotal level 2
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRow"></param>
-        public static void FormatingLevel2(ExcelWorksheet worksheet, int iRow)
-        {
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Locked = true;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Bold = true;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Color
-                .SetColor(Styles.FontColor.Level2);
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.Level2);
-
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Top.Style =
-                ExcelBorderStyle.Medium;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Top.Color
-                .SetColor(Styles.BorderColor.Level2);
-
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Style =
-                ExcelBorderStyle.Medium;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.Level2);
-
-            worksheet.Cells[iRow, 1].Style.Border.Left.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1].Style.Border.Left.Color.SetColor(Styles.BorderColor.Level2);
-
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Color
-                .SetColor(Styles.BorderColor.Level2);
-        }
-
-        /// <summary>
-        ///     Formats a line of total
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRow"></param>
-        public static void FormatingTotalRow(ExcelWorksheet worksheet, int iRow)
-        {
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Locked = true;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Bold =
-                true; //Active le caractère gras
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Font.Color
-                .SetColor(Styles.FontColor.Total);
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.Total);
-
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Top.Style = ExcelBorderStyle.Thick;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Top.Color
-                .SetColor(Styles.BorderColor.Total);
-
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Style =
-                ExcelBorderStyle.Thick;
-            worksheet.Cells[iRow, 1, iRow, worksheet.Dimension.Columns].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.Total);
-
-            worksheet.Cells[iRow, 1].Style.Border.Left.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, 1].Style.Border.Left.Color.SetColor(Styles.BorderColor.Total);
-
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Style = ExcelBorderStyle.Thin;
-            worksheet.Cells[iRow, worksheet.Dimension.Columns].Style.Border.Right.Color
-                .SetColor(Styles.BorderColor.Total);
-        }
-
-        /// <summary>
-        ///     Freezes a row of the Excel table
-        /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="iRow"></param>
-        public static void FreezeRow(ExcelWorksheet worksheet, int iRow)
-        {
-            worksheet.View.FreezePanes(iRow, 1);
-        }
+        internal static void FreezeRow(SpreadsheetWorksheet worksheet, int iRow) =>
+            WorksheetFormatting.FreezeRow(worksheet, iRow);
 
 
         /// <summary>

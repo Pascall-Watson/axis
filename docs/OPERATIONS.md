@@ -87,7 +87,8 @@ What is automated:
 2. `ParametersSettings.xml` 4-tier lookup and machine/user JSON config persistence (`ExcelExporterImporter.Tests`).
 3. Operation result metadata behavior for cancellation and support context display fields (`ExcelExporterImporter.Tests`).
 4. Public CLR interop contract & `InteropContractVersion` (`"1.0"`) reflection verification against the compiled backend assembly (`ExcelExporterImporter.Tests/InteropContractTests.cs`).
-5. Python loader discovery order, `axis-ui.log` rotation/format, and JSON settings hygiene (`axis/tests/test_axis_paths.py`).
+5. Zero-dependency OOXML spreadsheet round-trip, worksheet formatting, `ColorLegend`, legacy workbook reading, and conflicting `EPPlus 7.x` coexistence regression tests (`ExcelExporterImporter.Tests/SpreadsheetRegressionTests.cs`).
+6. Python loader discovery order, `axis-ui.log` rotation/format, and JSON settings hygiene (`axis/tests/test_axis_paths.py`).
 
 What remains manual:
 

@@ -1,6 +1,5 @@
 ﻿using System.Drawing;
-using OfficeOpenXml;
-using OfficeOpenXml.Style;
+using ExcelExporterImporter.Common.Spreadsheet;
 
 namespace ExcelExporterImporter.Common
 {
@@ -10,17 +9,17 @@ namespace ExcelExporterImporter.Common
         ///     Addition of the color legend in the legend tab
         /// </summary>
         /// <param name="Worksheet">Excel table</param>
-        public static void Add(ExcelWorksheet Worksheet)
+        public static void Add(SpreadsheetWorksheet Worksheet)
         {
             var iRow = 2;
             var iCol = 2;
             //Table title
-            Worksheet.Cells[iRow, iCol].Value = Resources.clLegendTitle;
+            Worksheet.SetCellValue(iRow, iCol, Resources.clLegendTitle);
             FormatTitleLegend(Worksheet, iRow, iCol, iRow, iCol + 1);
             //Column titles
             iRow += 1;
-            Worksheet.Cells[iRow, iCol].Value = Resources.clColTitleColor;
-            Worksheet.Cells[iRow, iCol + 1].Value = Resources.clColTitleDescription;
+            Worksheet.SetCellValue(iRow, iCol, Resources.clColTitleColor);
+            Worksheet.SetCellValue(iRow, iCol + 1, Resources.clColTitleDescription);
             FormatTitleColumn(Worksheet, iRow, iCol, iRow, iCol + 1);
 
             //Description: Column title
@@ -59,135 +58,128 @@ namespace ExcelExporterImporter.Common
             FormatLastDescriptionLine(Worksheet, iRow, iCol, iRow, iCol + 1);
             AjustColumnWidth(Worksheet);
             //Insert Legend Key
-            Worksheet.Cells[1, 1].Value = Constants.LegendUniqueId;
+            Worksheet.SetCellValue(1, 1, Constants.LegendUniqueId);
             Worksheet.Row(1).Hidden = true;
         }
 
         /// <summary>
         ///     Format the title area
         /// </summary>
-        /// <param name="Worksheet"></param>
-        /// <param name="iRow"></param>
-        /// <param name="iCol"></param>
-        /// <param name="iRow2"></param>
-        /// <param name="iCol2"></param>
-        private static void FormatTitleLegend(ExcelWorksheet Worksheet, int iRow, int iCol, int iRow2, int iCol2)
+        private static void FormatTitleLegend(SpreadsheetWorksheet Worksheet, int iRow, int iCol, int iRow2, int iCol2)
         {
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Merge = true;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
+            var thickBorder = new BorderEdgeStyle
+            {
+                Style = SpreadsheetBorderStyle.Thick,
+                ColorRgb = CellStyleData.ToArgbHex(Styles.BorderColor.clLegendTitle)
+            };
 
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Locked = true;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Font.Bold = true;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Font.Size = 16;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Font.Color.SetColor(Styles.FontColor.clLegendTitle);
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.clLegendTitle);
+            Worksheet.MergeCells(iRow, iCol, iRow2, iCol2);
+            Worksheet.ApplyStyleToRange(iRow, iCol, iRow2, iCol2, s =>
+            {
+                s.HorizontalAlignment = SpreadsheetHorizontalAlignment.Center;
+                s.Locked = true;
+                s.Bold = true;
+                s.FontSize = 16;
+                s.FillPattern = SpreadsheetFillPattern.Solid;
+                s.FontColorRgb = CellStyleData.ToArgbHex(Styles.FontColor.clLegendTitle);
+                s.FillBackgroundRgb = CellStyleData.ToArgbHex(Styles.BackgroundColor.clLegendTitle);
+                s.BorderTop = thickBorder;
+                s.BorderBottom = thickBorder;
+            });
 
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Top.Style = ExcelBorderStyle.Thick;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Top.Color.SetColor(Styles.BorderColor.clLegendTitle);
-
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Bottom.Style = ExcelBorderStyle.Thick;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.clLegendTitle);
-
-            Worksheet.Cells[iRow, iCol].Style.Border.Left.Style = ExcelBorderStyle.Thick;
-            Worksheet.Cells[iRow, iCol].Style.Border.Left.Color.SetColor(Styles.BorderColor.clLegendTitle);
-
-            Worksheet.Cells[iRow, iCol2].Style.Border.Right.Style = ExcelBorderStyle.Thick;
-            Worksheet.Cells[iRow, iCol2].Style.Border.Right.Color.SetColor(Styles.BorderColor.clLegendTitle);
+            Worksheet.Cell(iRow, iCol).Style.BorderLeft = thickBorder;
+            Worksheet.Cell(iRow, iCol2).Style.BorderRight = thickBorder;
         }
 
         /// <summary>
         ///     Format column headings
         /// </summary>
-        /// <param name="Worksheet"></param>
-        /// <param name="iRow"></param>
-        /// <param name="iCol"></param>
-        /// <param name="iRow2"></param>
-        /// <param name="iCol2"></param>
-        private static void FormatTitleColumn(ExcelWorksheet Worksheet, int iRow, int iCol, int iRow2, int iCol2)
+        private static void FormatTitleColumn(SpreadsheetWorksheet Worksheet, int iRow, int iCol, int iRow2, int iCol2)
         {
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.HorizontalAlignment = ExcelHorizontalAlignment.Center;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Locked = true;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Font.Bold = true;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Font.Size = 14;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Font.Color.SetColor(Styles.FontColor.clColumnTitle);
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Fill.BackgroundColor
-                .SetColor(Styles.BackgroundColor.clColumnTitle);
+            var borderRgb = CellStyleData.ToArgbHex(Styles.BorderColor.clColumnTitle);
+            var thickBorder = new BorderEdgeStyle { Style = SpreadsheetBorderStyle.Thick, ColorRgb = borderRgb };
+            var thinBorder = new BorderEdgeStyle { Style = SpreadsheetBorderStyle.Thin, ColorRgb = borderRgb };
+            var mediumBorder = new BorderEdgeStyle { Style = SpreadsheetBorderStyle.Medium, ColorRgb = borderRgb };
 
-            Worksheet.Cells[iRow, iCol].Style.Border.Left.Style = ExcelBorderStyle.Thick;
-            Worksheet.Cells[iRow, iCol].Style.Border.Left.Color.SetColor(Styles.BorderColor.clColumnTitle);
+            Worksheet.ApplyStyleToRange(iRow, iCol, iRow2, iCol2, s =>
+            {
+                s.HorizontalAlignment = SpreadsheetHorizontalAlignment.Center;
+                s.Locked = true;
+                s.Bold = true;
+                s.FontSize = 14;
+                s.FillPattern = SpreadsheetFillPattern.Solid;
+                s.FontColorRgb = CellStyleData.ToArgbHex(Styles.FontColor.clColumnTitle);
+                s.FillBackgroundRgb = CellStyleData.ToArgbHex(Styles.BackgroundColor.clColumnTitle);
+                s.BorderBottom = mediumBorder;
+            });
 
-            Worksheet.Cells[iRow, iCol].Style.Border.Right.Style = ExcelBorderStyle.Thin;
-            Worksheet.Cells[iRow, iCol].Style.Border.Right.Color.SetColor(Styles.BorderColor.clColumnTitle);
-
-            Worksheet.Cells[iRow, iCol2].Style.Border.Right.Style = ExcelBorderStyle.Thick;
-            Worksheet.Cells[iRow, iCol2].Style.Border.Right.Color.SetColor(Styles.BorderColor.clColumnTitle);
-
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Bottom.Style = ExcelBorderStyle.Medium;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.clColumnTitle);
+            Worksheet.Cell(iRow, iCol).Style.BorderLeft = thickBorder;
+            Worksheet.Cell(iRow, iCol).Style.BorderRight = thinBorder;
+            Worksheet.Cell(iRow, iCol2).Style.BorderRight = thickBorder;
         }
 
-        private static void FormatDescriptionLine(ExcelWorksheet Worksheet, int iRow, int iCol, int iRow2, int iCol2)
+        private static void FormatDescriptionLine(SpreadsheetWorksheet Worksheet, int iRow, int iCol, int iRow2, int iCol2)
         {
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            Worksheet.Cells[iRow2, iCol2].Style.Font.Color.SetColor(Styles.FontColor.clDescriptionRow);
-            Worksheet.Cells[iRow2, iCol2].Style.Fill.BackgroundColor.SetColor(Styles.BackgroundColor.clDescriptionRow);
+            var borderRgb = CellStyleData.ToArgbHex(Styles.BorderColor.clDescriptionRow);
+            var thickBorder = new BorderEdgeStyle { Style = SpreadsheetBorderStyle.Thick, ColorRgb = borderRgb };
+            var thinBorder = new BorderEdgeStyle { Style = SpreadsheetBorderStyle.Thin, ColorRgb = borderRgb };
 
-            Worksheet.Cells[iRow, iCol].Style.Border.Left.Style = ExcelBorderStyle.Thick;
-            Worksheet.Cells[iRow, iCol].Style.Border.Left.Color.SetColor(Styles.BorderColor.clDescriptionRow);
+            Worksheet.ApplyStyleToRange(iRow, iCol, iRow2, iCol2, s =>
+            {
+                s.FillPattern = SpreadsheetFillPattern.Solid;
+                s.BorderBottom = thinBorder;
+                s.BorderTop = thinBorder;
+            });
 
-            Worksheet.Cells[iRow, iCol].Style.Border.Right.Style = ExcelBorderStyle.Thin;
-            Worksheet.Cells[iRow, iCol].Style.Border.Right.Color.SetColor(Styles.BorderColor.clDescriptionRow);
+            var descStyle = Worksheet.Cell(iRow2, iCol2).Style;
+            descStyle.FontColorRgb = CellStyleData.ToArgbHex(Styles.FontColor.clDescriptionRow);
+            descStyle.FillBackgroundRgb = CellStyleData.ToArgbHex(Styles.BackgroundColor.clDescriptionRow);
 
-            Worksheet.Cells[iRow, iCol2].Style.Border.Right.Style = ExcelBorderStyle.Thick;
-            Worksheet.Cells[iRow, iCol2].Style.Border.Right.Color.SetColor(Styles.BorderColor.clDescriptionRow);
-
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Bottom.Style = ExcelBorderStyle.Thin;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.clDescriptionRow);
-
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Top.Style = ExcelBorderStyle.Thin;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Top.Color
-                .SetColor(Styles.BorderColor.clDescriptionRow);
+            Worksheet.Cell(iRow, iCol).Style.BorderLeft = thickBorder;
+            Worksheet.Cell(iRow, iCol).Style.BorderRight = thinBorder;
+            Worksheet.Cell(iRow, iCol2).Style.BorderRight = thickBorder;
         }
 
         /// <summary>
         ///     Replaces bottom cell line with thicker line
         /// </summary>
-        /// <param name="Worksheet"></param>
-        /// <param name="iRow"></param>
-        /// <param name="iCol"></param>
-        /// <param name="iRow2"></param>
-        /// <param name="iCol2"></param>
-        private static void FormatLastDescriptionLine(ExcelWorksheet Worksheet, int iRow, int iCol, int iRow2,
+        private static void FormatLastDescriptionLine(SpreadsheetWorksheet Worksheet, int iRow, int iCol, int iRow2,
             int iCol2)
         {
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Bottom.Style = ExcelBorderStyle.Thick;
-            Worksheet.Cells[iRow, iCol, iRow2, iCol2].Style.Border.Bottom.Color
-                .SetColor(Styles.BorderColor.clDescriptionRow);
+            var thickBorder = new BorderEdgeStyle
+            {
+                Style = SpreadsheetBorderStyle.Thick,
+                ColorRgb = CellStyleData.ToArgbHex(Styles.BorderColor.clDescriptionRow)
+            };
+
+            Worksheet.ApplyStyleToRange(iRow, iCol, iRow2, iCol2, s =>
+            {
+                s.BorderBottom = thickBorder;
+            });
         }
 
         /// <summary>
         ///     Automatically adjust column width
         /// </summary>
-        /// <param name="Worksheet"></param>
-        private static void AjustColumnWidth(ExcelWorksheet Worksheet)
+        private static void AjustColumnWidth(SpreadsheetWorksheet Worksheet)
         {
-            for (var x = 1; x <= Worksheet.Dimension.Columns; x++) Worksheet.Column(x).AutoFit();
+            var dim = Worksheet.Dimension;
+            if (dim == null)
+                return;
+
+            for (var x = 1; x <= dim.EndColumn; x++)
+                Worksheet.Column(x).AutoFit();
         }
 
-        private static void AddDescriptionRow(ExcelWorksheet Worksheet, ref int iRow, int iCol, string sDescription,
+        private static void AddDescriptionRow(SpreadsheetWorksheet Worksheet, ref int iRow, int iCol, string sDescription,
             Color cColorCell)
         {
             iRow += 1;
-            Worksheet.Cells[iRow, iCol].Value = "";
-            Worksheet.Cells[iRow, iCol + 1].Value = sDescription;
-            Worksheet.Cells[iRow, iCol].Style.Fill.PatternType = ExcelFillStyle.Solid;
-            Worksheet.Cells[iRow, iCol].Style.Fill.BackgroundColor.SetColor(cColorCell);
+            Worksheet.SetCellValue(iRow, iCol, "");
+            Worksheet.SetCellValue(iRow, iCol + 1, sDescription);
+            var swatchStyle = Worksheet.Cell(iRow, iCol).Style;
+            swatchStyle.FillPattern = SpreadsheetFillPattern.Solid;
+            swatchStyle.FillBackgroundRgb = CellStyleData.ToArgbHex(cColorCell);
             FormatDescriptionLine(Worksheet, iRow, iCol, iRow, iCol + 1);
         }
     }
