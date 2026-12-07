@@ -51,99 +51,238 @@ namespace ExcelExporterImporter.Common.Spreadsheet
         public bool SpansMultipleColumns => ToColumn > FromColumn;
     }
 
-    internal sealed class SpreadsheetCell
+    internal sealed class RowBucket
     {
-        private string formula;
-
-        public SpreadsheetCell(int row, int column, CellStyleData style = null)
+        public RowBucket(int rowIndex)
         {
-            Row = row;
-            Column = column;
-            Style = style != null ? style.Clone() : new CellStyleData();
+            RowIndex = rowIndex;
         }
 
-        public int Row { get; internal set; }
-        public int Column { get; internal set; }
+        public int RowIndex { get; set; }
+        public Dictionary<int, SpreadsheetCell> Cells { get; } = new Dictionary<int, SpreadsheetCell>();
+    }
+
+    internal sealed class SpreadsheetCell
+    {
+        private readonly SpreadsheetWorksheet worksheet;
+        private readonly RowBucket rowBucket;
+        private object value;
+        private string formula;
+        private CellStyleData style;
+
+        internal SpreadsheetCell(SpreadsheetWorksheet worksheet, RowBucket rowBucket, int column, CellStyleData style = null)
+        {
+            this.worksheet = worksheet;
+            this.rowBucket = rowBucket;
+            Column = column;
+            this.style = style != null ? style.Clone() : new CellStyleData();
+        }
+
+        public int Row => rowBucket.RowIndex;
+        public int Column { get; }
         public string Address => SpreadsheetAddress.FormatCell(Row, Column);
-        public object Value { get; set; }
+
+        public object Value
+        {
+            get => value;
+            set
+            {
+                this.value = value;
+                worksheet.MarkModified();
+            }
+        }
 
         public string Formula
         {
             get => formula;
             set
             {
+                string normalized;
                 if (string.IsNullOrWhiteSpace(value))
                 {
-                    formula = null;
-                    return;
+                    normalized = null;
+                }
+                else
+                {
+                    var trimmed = value.Trim();
+                    normalized = trimmed.StartsWith("=", StringComparison.Ordinal) ? trimmed : "=" + trimmed;
                 }
 
-                var trimmed = value.Trim();
-                formula = trimmed.StartsWith("=", StringComparison.Ordinal) ? trimmed : "=" + trimmed;
+                var hadFormula = !string.IsNullOrEmpty(formula);
+                var hasFormula = !string.IsNullOrEmpty(normalized);
+                formula = normalized;
+
+                if (!hadFormula && hasFormula)
+                    worksheet.RegisterFormulaCell(this);
+                else if (hadFormula && !hasFormula)
+                    worksheet.UnregisterFormulaCell(this);
+
+                worksheet.MarkModified();
             }
         }
 
-        public CellStyleData Style { get; set; }
+        internal void SetFormulaInternal(string normalizedFormula)
+        {
+            formula = normalizedFormula;
+        }
 
-        internal bool HasContent => Value != null || !string.IsNullOrEmpty(Formula);
+        public CellStyleData Style
+        {
+            get => style;
+            set
+            {
+                style = value ?? new CellStyleData();
+                worksheet.MarkModified();
+            }
+        }
+
+        internal bool HasContent => value != null || !string.IsNullOrEmpty(formula);
     }
 
     internal sealed class SpreadsheetRow
     {
         public const double DefaultHeight = 15.0;
 
+        private bool hidden;
+        private double? customHeight;
+        private int outlineLevel;
+        private bool collapsed;
+        private CellStyleData style;
+
         public SpreadsheetRow(SpreadsheetWorksheet worksheet, int rowIndex)
         {
             Worksheet = worksheet;
             RowIndex = rowIndex;
-            Style = new CellStyleData();
+            style = new CellStyleData();
         }
 
         internal SpreadsheetWorksheet Worksheet { get; }
         public int RowIndex { get; internal set; }
-        public bool Hidden { get; set; }
-        public double? CustomHeight { get; set; }
-        public int OutlineLevel { get; set; }
-        public bool Collapsed { get; set; }
-        public CellStyleData Style { get; set; }
+
+        public bool Hidden
+        {
+            get => hidden;
+            set
+            {
+                hidden = value;
+                Worksheet.MarkModified();
+            }
+        }
+
+        public double? CustomHeight
+        {
+            get => customHeight;
+            set
+            {
+                customHeight = value;
+                Worksheet.MarkModified();
+            }
+        }
+
+        public int OutlineLevel
+        {
+            get => outlineLevel;
+            set
+            {
+                outlineLevel = value;
+                Worksheet.MarkModified();
+            }
+        }
+
+        public bool Collapsed
+        {
+            get => collapsed;
+            set
+            {
+                collapsed = value;
+                Worksheet.MarkModified();
+            }
+        }
+
+        public CellStyleData Style
+        {
+            get => style;
+            set
+            {
+                style = value ?? new CellStyleData();
+                Worksheet.MarkModified();
+            }
+        }
 
         public double Height
         {
-            get => CustomHeight ?? DefaultHeight;
-            set => CustomHeight = value;
+            get => customHeight ?? DefaultHeight;
+            set
+            {
+                customHeight = value;
+                Worksheet.MarkModified();
+            }
         }
 
         public void ApplyStyle(Action<CellStyleData> mutator)
         {
-            mutator(Style);
+            mutator(style);
             Worksheet.ApplyStyleToRowCells(RowIndex, mutator);
+            Worksheet.MarkModified();
         }
 
         internal bool HasNonDefaultProperties =>
-            Hidden || CustomHeight.HasValue || OutlineLevel > 0 || Collapsed || !Style.IsDefault();
+            hidden || customHeight.HasValue || outlineLevel > 0 || collapsed || !style.IsDefault();
     }
 
     internal sealed class SpreadsheetColumn
     {
         public const double DefaultWidth = 8.43;
 
+        private bool hidden;
+        private double? width;
+        private CellStyleData style;
+
         public SpreadsheetColumn(SpreadsheetWorksheet worksheet, int columnIndex)
         {
             Worksheet = worksheet;
             ColumnIndex = columnIndex;
-            Style = new CellStyleData();
+            style = new CellStyleData();
         }
 
         internal SpreadsheetWorksheet Worksheet { get; }
         public int ColumnIndex { get; internal set; }
-        public bool Hidden { get; set; }
-        public double? Width { get; set; }
-        public CellStyleData Style { get; set; }
+
+        public bool Hidden
+        {
+            get => hidden;
+            set
+            {
+                hidden = value;
+                Worksheet.MarkModified();
+            }
+        }
+
+        public double? Width
+        {
+            get => width;
+            set
+            {
+                width = value;
+                Worksheet.MarkModified();
+            }
+        }
+
+        public CellStyleData Style
+        {
+            get => style;
+            set
+            {
+                style = value ?? new CellStyleData();
+                Worksheet.MarkModified();
+            }
+        }
 
         public void ApplyStyle(Action<CellStyleData> mutator)
         {
-            mutator(Style);
+            mutator(style);
             Worksheet.ApplyStyleToColumnCells(ColumnIndex, mutator);
+            Worksheet.MarkModified();
         }
 
         public void AutoFit()
@@ -152,64 +291,114 @@ namespace ExcelExporterImporter.Common.Spreadsheet
         }
 
         internal bool HasNonDefaultProperties =>
-            Hidden || Width.HasValue || !Style.IsDefault();
+            hidden || width.HasValue || !style.IsDefault();
     }
 
     internal sealed class SpreadsheetWorksheet
     {
-        private readonly Dictionary<long, SpreadsheetCell> cells = new Dictionary<long, SpreadsheetCell>();
+        private readonly Dictionary<int, RowBucket> rowBuckets = new Dictionary<int, RowBucket>();
         private readonly Dictionary<int, SpreadsheetRow> rows = new Dictionary<int, SpreadsheetRow>();
         private readonly Dictionary<int, SpreadsheetColumn> columns = new Dictionary<int, SpreadsheetColumn>();
         private readonly List<MergedCellRange> mergedCells = new List<MergedCellRange>();
+        private readonly HashSet<SpreadsheetCell> formulaCells = new HashSet<SpreadsheetCell>();
+
+        private string name;
+        private bool outlineApplyStyle;
+        private bool hasDimension;
+        private int minRow = int.MaxValue;
+        private int minCol = int.MaxValue;
+        private int maxRow;
+        private int maxCol;
+        private SpreadsheetDimension cachedDimension;
 
         public SpreadsheetWorksheet(string name)
         {
             if (string.IsNullOrWhiteSpace(name))
                 throw new ArgumentException("Worksheet name cannot be empty.", nameof(name));
 
-            Name = name;
+            this.name = name;
         }
 
-        public string Name { get; set; }
-        public bool OutlineApplyStyle { get; set; }
+        public string Name
+        {
+            get => name;
+            set
+            {
+                if (string.IsNullOrWhiteSpace(value))
+                    throw new ArgumentException("Worksheet name cannot be empty.", nameof(value));
+
+                if (!string.Equals(name, value, StringComparison.Ordinal))
+                {
+                    name = value;
+                    MarkModified();
+                }
+            }
+        }
+
+        public bool OutlineApplyStyle
+        {
+            get => outlineApplyStyle;
+            set
+            {
+                outlineApplyStyle = value;
+                MarkModified();
+            }
+        }
+
         public int FreezeRow { get; private set; }
         public int FreezeColumn { get; private set; }
         public SpreadsheetProtection Protection { get; } = new SpreadsheetProtection();
         public IReadOnlyList<MergedCellRange> MergedCells => mergedCells;
 
-        internal IReadOnlyDictionary<long, SpreadsheetCell> CellsMap => cells;
+        internal IReadOnlyDictionary<int, RowBucket> RowBucketsMap => rowBuckets;
         internal IReadOnlyDictionary<int, SpreadsheetRow> RowsMap => rows;
         internal IReadOnlyDictionary<int, SpreadsheetColumn> ColumnsMap => columns;
+        internal bool HasFormulas => formulaCells.Count > 0;
+
+        internal string SourcePartPath { get; private set; }
+        internal string SourceRelId { get; private set; }
+        internal string SourceOriginalName { get; private set; }
+        internal bool IsModified { get; private set; }
+
+        internal void MarkLoadedFromSource(string partPath, string relId)
+        {
+            SourcePartPath = partPath;
+            SourceRelId = relId;
+            SourceOriginalName = name;
+            IsModified = false;
+        }
+
+        internal void MarkSaved(string partPath, string relId)
+        {
+            SourcePartPath = partPath;
+            SourceRelId = relId;
+            SourceOriginalName = name;
+            IsModified = false;
+        }
+
+        internal void MarkModified()
+        {
+            IsModified = true;
+        }
+
+        internal void RegisterFormulaCell(SpreadsheetCell cell)
+        {
+            formulaCells.Add(cell);
+        }
+
+        internal void UnregisterFormulaCell(SpreadsheetCell cell)
+        {
+            formulaCells.Remove(cell);
+        }
 
         public SpreadsheetDimension Dimension
         {
             get
             {
-                if (cells.Count == 0 && mergedCells.Count == 0)
+                if (!hasDimension)
                     return null;
 
-                var minRow = int.MaxValue;
-                var minCol = int.MaxValue;
-                var maxRow = 0;
-                var maxCol = 0;
-
-                foreach (var cell in cells.Values)
-                {
-                    if (cell.Row < minRow) minRow = cell.Row;
-                    if (cell.Column < minCol) minCol = cell.Column;
-                    if (cell.Row > maxRow) maxRow = cell.Row;
-                    if (cell.Column > maxCol) maxCol = cell.Column;
-                }
-
-                foreach (var merge in mergedCells)
-                {
-                    if (merge.FromRow < minRow) minRow = merge.FromRow;
-                    if (merge.FromColumn < minCol) minCol = merge.FromColumn;
-                    if (merge.ToRow > maxRow) maxRow = merge.ToRow;
-                    if (merge.ToColumn > maxCol) maxCol = merge.ToColumn;
-                }
-
-                return maxRow == 0 ? null : new SpreadsheetDimension(minRow, minCol, maxRow, maxCol);
+                return cachedDimension ?? (cachedDimension = new SpreadsheetDimension(minRow, minCol, maxRow, maxCol));
             }
         }
 
@@ -218,12 +407,29 @@ namespace ExcelExporterImporter.Common.Spreadsheet
             if (row < 1) throw new ArgumentOutOfRangeException(nameof(row));
             if (column < 1) throw new ArgumentOutOfRangeException(nameof(column));
 
-            var key = PackKey(row, column);
-            if (!cells.TryGetValue(key, out var cell))
+            var bucket = GetOrCreateRowBucket(row);
+            if (!bucket.Cells.TryGetValue(column, out var cell))
             {
                 var baseStyle = ResolveInheritedStyle(row, column);
-                cell = new SpreadsheetCell(row, column, baseStyle);
-                cells[key] = cell;
+                cell = new SpreadsheetCell(this, bucket, column, baseStyle);
+                bucket.Cells[column] = cell;
+                ExpandBounds(row, column);
+            }
+
+            return cell;
+        }
+
+        internal SpreadsheetCell CreateCellRaw(int row, int column)
+        {
+            if (row < 1) throw new ArgumentOutOfRangeException(nameof(row));
+            if (column < 1) throw new ArgumentOutOfRangeException(nameof(column));
+
+            var bucket = GetOrCreateRowBucket(row);
+            if (!bucket.Cells.TryGetValue(column, out var cell))
+            {
+                cell = new SpreadsheetCell(this, bucket, column, null);
+                bucket.Cells[column] = cell;
+                ExpandBounds(row, column);
             }
 
             return cell;
@@ -237,12 +443,16 @@ namespace ExcelExporterImporter.Common.Spreadsheet
 
         public bool TryGetCell(int row, int column, out SpreadsheetCell cell)
         {
-            return cells.TryGetValue(PackKey(row, column), out cell);
+            if (rowBuckets.TryGetValue(row, out var bucket))
+                return bucket.Cells.TryGetValue(column, out cell);
+
+            cell = null;
+            return false;
         }
 
         public object GetCellValue(int row, int column)
         {
-            return cells.TryGetValue(PackKey(row, column), out var cell) ? cell.Value : null;
+            return TryGetCell(row, column, out var cell) ? cell.Value : null;
         }
 
         public object GetCellValue(string address)
@@ -255,7 +465,7 @@ namespace ExcelExporterImporter.Common.Spreadsheet
 
         public string GetCellFormula(int row, int column)
         {
-            return cells.TryGetValue(PackKey(row, column), out var cell) ? cell.Formula : null;
+            return TryGetCell(row, column, out var cell) ? cell.Formula : null;
         }
 
         public void SetCellValue(int row, int column, object value)
@@ -308,6 +518,8 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                     mutator(Cell(r, c).Style);
                 }
             }
+
+            MarkModified();
         }
 
         public void MergeCells(int fromRow, int fromColumn, int toRow, int toColumn)
@@ -332,13 +544,19 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                 m.ToColumn == range.ToColumn);
 
             if (existing == null)
+            {
                 mergedCells.Add(range);
+                ExpandBounds(range.FromRow, range.FromColumn);
+                ExpandBounds(range.ToRow, range.ToColumn);
+                MarkModified();
+            }
         }
 
         public void FreezePanes(int row, int column)
         {
             FreezeRow = Math.Max(0, row);
             FreezeColumn = Math.Max(0, column);
+            MarkModified();
         }
 
         public void LoadFromDataTable(DataTable dataTable, bool printHeaders)
@@ -382,34 +600,29 @@ namespace ExcelExporterImporter.Common.Spreadsheet
             if (rowFrom < 1) throw new ArgumentOutOfRangeException(nameof(rowFrom));
             if (rowCount <= 0) return;
 
-            var updatedCells = new Dictionary<long, SpreadsheetCell>(cells.Count);
-            foreach (var cell in cells.Values)
+            if (rowBuckets.Count > 0 && maxRow >= rowFrom)
             {
-                if (cell.Row >= rowFrom)
-                    cell.Row += rowCount;
-
-                if (!string.IsNullOrEmpty(cell.Formula))
-                    cell.Formula = SpreadsheetAddress.ShiftFormulaRows(cell.Formula, rowFrom, rowCount);
-
-                updatedCells[PackKey(cell.Row, cell.Column)] = cell;
+                ShiftRowKeyedDictionary(rowBuckets, rowFrom, rowCount, maxRow, (bucket, newIndex) => bucket.RowIndex = newIndex);
             }
 
-            cells.Clear();
-            foreach (var kv in updatedCells)
-                cells[kv.Key] = kv.Value;
-
-            var updatedRows = new Dictionary<int, SpreadsheetRow>(rows.Count);
-            foreach (var row in rows.Values)
+            if (rows.Count > 0)
             {
-                if (row.RowIndex >= rowFrom)
-                    row.RowIndex += rowCount;
-
-                updatedRows[row.RowIndex] = row;
+                ShiftRowKeyedDictionary(rows, rowFrom, rowCount, null, (row, newIndex) => row.RowIndex = newIndex);
             }
 
-            rows.Clear();
-            foreach (var kv in updatedRows)
-                rows[kv.Key] = kv.Value;
+            if (formulaCells.Count > 0)
+            {
+                foreach (var cell in formulaCells)
+                {
+                    var current = cell.Formula;
+                    if (string.IsNullOrEmpty(current))
+                        continue;
+
+                    var shifted = SpreadsheetAddress.ShiftFormulaRows(current, rowFrom, rowCount);
+                    if (!ReferenceEquals(shifted, current))
+                        cell.SetFormulaInternal(shifted);
+                }
+            }
 
             foreach (var merge in mergedCells)
             {
@@ -418,6 +631,17 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                 if (merge.ToRow >= rowFrom)
                     merge.ToRow += rowCount;
             }
+
+            if (hasDimension)
+            {
+                if (minRow >= rowFrom)
+                    minRow += rowCount;
+                if (maxRow >= rowFrom)
+                    maxRow += rowCount;
+                cachedDimension = null;
+            }
+
+            MarkModified();
         }
 
         public void AutoFitColumn(int columnIndex)
@@ -425,12 +649,12 @@ namespace ExcelExporterImporter.Common.Spreadsheet
             if (columnIndex < 1) throw new ArgumentOutOfRangeException(nameof(columnIndex));
 
             var maxWidth = SpreadsheetColumn.DefaultWidth;
-            foreach (var cell in cells.Values)
+            foreach (var bucket in rowBuckets.Values)
             {
-                if (cell.Column != columnIndex)
+                if (!bucket.Cells.TryGetValue(columnIndex, out var cell))
                     continue;
 
-                if (IsInsideHorizontalMerge(cell.Row, cell.Column))
+                if (IsInsideHorizontalMerge(bucket.RowIndex, columnIndex))
                     continue;
 
                 var text = GetDisplayTextForAutoFit(cell);
@@ -458,18 +682,18 @@ namespace ExcelExporterImporter.Common.Spreadsheet
 
         internal void ApplyStyleToRowCells(int rowIndex, Action<CellStyleData> mutator)
         {
-            foreach (var cell in cells.Values)
+            if (rowBuckets.TryGetValue(rowIndex, out var bucket))
             {
-                if (cell.Row == rowIndex)
+                foreach (var cell in bucket.Cells.Values)
                     mutator(cell.Style);
             }
         }
 
         internal void ApplyStyleToColumnCells(int columnIndex, Action<CellStyleData> mutator)
         {
-            foreach (var cell in cells.Values)
+            foreach (var bucket in rowBuckets.Values)
             {
-                if (cell.Column == columnIndex)
+                if (bucket.Cells.TryGetValue(columnIndex, out var cell))
                     mutator(cell.Style);
             }
         }
@@ -477,6 +701,83 @@ namespace ExcelExporterImporter.Common.Spreadsheet
         internal void AddMergedRangeDirect(MergedCellRange range)
         {
             mergedCells.Add(range);
+            ExpandBounds(range.FromRow, range.FromColumn);
+            ExpandBounds(range.ToRow, range.ToColumn);
+        }
+
+        private RowBucket GetOrCreateRowBucket(int row)
+        {
+            if (!rowBuckets.TryGetValue(row, out var bucket))
+            {
+                bucket = new RowBucket(row);
+                rowBuckets[row] = bucket;
+            }
+
+            return bucket;
+        }
+
+        private void ExpandBounds(int row, int column)
+        {
+            if (!hasDimension)
+            {
+                hasDimension = true;
+                minRow = maxRow = row;
+                minCol = maxCol = column;
+                cachedDimension = null;
+                return;
+            }
+
+            var changed = false;
+            if (row < minRow) { minRow = row; changed = true; }
+            if (row > maxRow) { maxRow = row; changed = true; }
+            if (column < minCol) { minCol = column; changed = true; }
+            if (column > maxCol) { maxCol = column; changed = true; }
+            if (changed)
+                cachedDimension = null;
+        }
+
+        private static void ShiftRowKeyedDictionary<T>(
+            Dictionary<int, T> map,
+            int rowFrom,
+            int rowCount,
+            int? knownMaxKey,
+            Action<T, int> updateKey)
+        {
+            if (knownMaxKey.HasValue && (knownMaxKey.Value - rowFrom) <= Math.Max(map.Count * 4, 1024))
+            {
+                for (var r = knownMaxKey.Value; r >= rowFrom; r--)
+                {
+                    if (map.TryGetValue(r, out var entry))
+                    {
+                        map.Remove(r);
+                        var newIndex = r + rowCount;
+                        updateKey(entry, newIndex);
+                        map[newIndex] = entry;
+                    }
+                }
+
+                return;
+            }
+
+            var affectedKeys = new List<int>();
+            foreach (var key in map.Keys)
+            {
+                if (key >= rowFrom)
+                    affectedKeys.Add(key);
+            }
+
+            if (affectedKeys.Count == 0)
+                return;
+
+            affectedKeys.Sort((a, b) => b.CompareTo(a));
+            foreach (var r in affectedKeys)
+            {
+                var entry = map[r];
+                map.Remove(r);
+                var newIndex = r + rowCount;
+                updateKey(entry, newIndex);
+                map[newIndex] = entry;
+            }
         }
 
         private bool IsInsideHorizontalMerge(int row, int col)
@@ -514,11 +815,6 @@ namespace ExcelExporterImporter.Common.Spreadsheet
 
             return new CellStyleData();
         }
-
-        internal static long PackKey(int row, int column)
-        {
-            return ((long)row << 20) | (uint)column;
-        }
     }
 
     internal sealed class SpreadsheetWorkbook : IDisposable
@@ -536,6 +832,8 @@ namespace ExcelExporterImporter.Common.Spreadsheet
         }
 
         public IReadOnlyList<SpreadsheetWorksheet> Worksheets => worksheets;
+        internal string SourcePackagePath { get; set; }
+        internal bool Use1904DateSystem { get; set; }
 
         public SpreadsheetWorksheet AddWorksheet(string name)
         {
@@ -584,6 +882,7 @@ namespace ExcelExporterImporter.Common.Spreadsheet
             {
                 var loaded = OpenReadOnly(filePath);
                 loaded.filePath = filePath;
+                loaded.SourcePackagePath = filePath;
                 return loaded;
             }
 
@@ -617,11 +916,15 @@ namespace ExcelExporterImporter.Common.Spreadsheet
 
                 if (File.Exists(targetFilePath))
                 {
-                    File.Delete(targetFilePath);
+                    File.Replace(tempPath, targetFilePath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                }
+                else
+                {
+                    File.Move(tempPath, targetFilePath);
                 }
 
-                File.Move(tempPath, targetFilePath);
                 filePath = targetFilePath;
+                SourcePackagePath = targetFilePath;
             }
             catch
             {

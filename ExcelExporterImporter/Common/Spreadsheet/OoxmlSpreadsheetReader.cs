@@ -5,6 +5,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Text;
+using System.Xml;
 using System.Xml.Linq;
 
 namespace ExcelExporterImporter.Common.Spreadsheet
@@ -26,6 +27,12 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                 var workbookDoc = LoadXmlEntry(entries, workbookPath);
                 if (workbookDoc == null)
                     throw new InvalidDataException($"Invalid .xlsx package: '{workbookPath}' was not found.");
+
+                var workbookPr = workbookDoc.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == "workbookPr");
+                if (workbookPr != null)
+                {
+                    workbook.Use1904DateSystem = ParseBoolAttribute(workbookPr.Attribute("date1904"), false);
+                }
 
                 var workbookDir = GetDirectoryPart(workbookPath);
                 var workbookRelsPath = CombinePartPath(workbookDir, "_rels/" + GetFileNamePart(workbookPath) + ".rels");
@@ -56,7 +63,8 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                         continue;
 
                     var ws = workbook.AddWorksheet(name);
-                    ParseWorksheet(sheetDoc, ws, sharedStrings, styles);
+                    ParseWorksheet(sheetDoc, ws, sharedStrings, styles, workbook.Use1904DateSystem);
+                    ws.MarkLoadedFromSource(targetPath, relId);
                 }
             }
 
@@ -141,16 +149,87 @@ namespace ExcelExporterImporter.Common.Spreadsheet
 
             foreach (var si in doc.Root.Elements().Where(e => e.Name.LocalName == "si"))
             {
-                var sb = new StringBuilder();
-                foreach (var t in si.Descendants().Where(e => e.Name.LocalName == "t"))
-                {
-                    sb.Append(t.Value);
-                }
-
-                list.Add(sb.ToString());
+                list.Add(ExtractRichText(si));
             }
 
             return list;
+        }
+
+        private static string ExtractRichText(XElement container)
+        {
+            var sb = new StringBuilder();
+            foreach (var child in container.Elements())
+            {
+                var localName = child.Name.LocalName;
+                if (localName == "t")
+                {
+                    sb.Append(child.Value);
+                }
+                else if (localName == "r")
+                {
+                    foreach (var rChild in child.Elements())
+                    {
+                        if (rChild.Name.LocalName == "t")
+                            sb.Append(rChild.Value);
+                    }
+                }
+                // Skip <rPh> phonetic runs and <phoneticPr> annotations.
+            }
+
+            return DecodeSpreadsheetString(sb.ToString());
+        }
+
+        internal static string DecodeSpreadsheetString(string input)
+        {
+            if (string.IsNullOrEmpty(input) || input.IndexOf("_x", StringComparison.Ordinal) < 0)
+                return input;
+
+            StringBuilder sb = null;
+            for (var i = 0; i < input.Length; i++)
+            {
+                if (input[i] == '_' &&
+                    i + 6 < input.Length &&
+                    input[i + 1] == 'x' &&
+                    input[i + 6] == '_' &&
+                    TryParseHex4(input, i + 2, out var codeUnit))
+                {
+                    if (sb == null)
+                    {
+                        sb = new StringBuilder(input.Length);
+                        sb.Append(input, 0, i);
+                    }
+
+                    sb.Append((char)codeUnit);
+                    i += 6;
+                    continue;
+                }
+
+                sb?.Append(input[i]);
+            }
+
+            return sb != null ? sb.ToString() : input;
+        }
+
+        internal static bool TryParseHex4(string text, int startIndex, out int value)
+        {
+            value = 0;
+            for (var i = 0; i < 4; i++)
+            {
+                var ch = text[startIndex + i];
+                int digit;
+                if (ch >= '0' && ch <= '9')
+                    digit = ch - '0';
+                else if (ch >= 'A' && ch <= 'F')
+                    digit = ch - 'A' + 10;
+                else if (ch >= 'a' && ch <= 'f')
+                    digit = ch - 'a' + 10;
+                else
+                    return false;
+
+                value = (value << 4) | digit;
+            }
+
+            return true;
         }
 
         private static List<CellStyleData> ReadStyles(
@@ -243,9 +322,13 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                     var style = new CellStyleData();
 
                     if (int.TryParse((string)xf.Attribute("numFmtId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var numFmtId)
-                        && numFmts.TryGetValue(numFmtId, out var formatCode))
+                        && numFmtId > 0)
                     {
-                        style.NumberFormat = formatCode;
+                        style.NumberFormatId = numFmtId;
+                        if (numFmts.TryGetValue(numFmtId, out var formatCode))
+                            style.NumberFormat = formatCode;
+                        else if (SpreadsheetBuiltInFormats.TryGetFormatCode(numFmtId, out var builtInCode))
+                            style.NumberFormat = builtInCode;
                     }
 
                     if (int.TryParse((string)xf.Attribute("fontId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var fontId)
@@ -302,7 +385,8 @@ namespace ExcelExporterImporter.Common.Spreadsheet
             XDocument doc,
             SpreadsheetWorksheet ws,
             List<string> sharedStrings,
-            List<CellStyleData> styles)
+            List<CellStyleData> styles,
+            bool use1904DateSystem)
         {
             var root = doc.Root;
             if (root == null)
@@ -364,6 +448,7 @@ namespace ExcelExporterImporter.Common.Spreadsheet
             var sheetData = root.Elements().FirstOrDefault(e => e.Name.LocalName == "sheetData");
             if (sheetData != null)
             {
+                var sharedFormulas = new Dictionary<int, (int MasterRow, int MasterCol, string Formula)>();
                 var sequentialRow = 0;
                 foreach (var rowEl in sheetData.Elements().Where(e => e.Name.LocalName == "row"))
                 {
@@ -410,18 +495,44 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                             cCol = ++sequentialCol;
                         }
 
-                        var cell = ws.Cell(cRow, cCol);
+                        // Per OOXML, an explicit <c> without an s attribute uses cellXfs[0] (default style),
+                        // not the row or column style.
+                        var cell = ws.CreateCellRaw(cRow, cCol);
 
                         if (int.TryParse((string)cellEl.Attribute("s"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var cellStyleIdx)
                             && cellStyleIdx >= 0 && cellStyleIdx < styles.Count)
                         {
                             cell.Style = styles[cellStyleIdx].Clone();
                         }
+                        else if (styles.Count > 0)
+                        {
+                            cell.Style = styles[0].Clone();
+                        }
 
                         var formulaEl = cellEl.Elements().FirstOrDefault(e => e.Name.LocalName == "f");
-                        if (formulaEl != null && !string.IsNullOrWhiteSpace(formulaEl.Value))
+                        if (formulaEl != null)
                         {
-                            cell.Formula = formulaEl.Value;
+                            var formulaType = (string)formulaEl.Attribute("t");
+                            var hasSi = int.TryParse((string)formulaEl.Attribute("si"), NumberStyles.Integer, CultureInfo.InvariantCulture, out var si);
+                            if (string.Equals(formulaType, "shared", StringComparison.OrdinalIgnoreCase) && hasSi)
+                            {
+                                if (!string.IsNullOrWhiteSpace(formulaEl.Value))
+                                {
+                                    sharedFormulas[si] = (cRow, cCol, formulaEl.Value);
+                                    cell.Formula = formulaEl.Value;
+                                }
+                                else if (sharedFormulas.TryGetValue(si, out var master))
+                                {
+                                    cell.Formula = SpreadsheetAddress.OffsetFormulaReferences(
+                                        master.Formula,
+                                        cRow - master.MasterRow,
+                                        cCol - master.MasterCol);
+                                }
+                            }
+                            else if (!string.IsNullOrWhiteSpace(formulaEl.Value))
+                            {
+                                cell.Formula = formulaEl.Value;
+                            }
                         }
 
                         var typeAttr = (string)cellEl.Attribute("t");
@@ -441,14 +552,14 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                             var isEl = cellEl.Elements().FirstOrDefault(e => e.Name.LocalName == "is");
                             if (isEl != null)
                             {
-                                var sb = new StringBuilder();
-                                foreach (var t in isEl.Descendants().Where(e => e.Name.LocalName == "t"))
-                                    sb.Append(t.Value);
-                                cell.Value = sb.ToString();
+                                cell.Value = ExtractRichText(isEl);
                             }
                         }
-                        else if (string.Equals(typeAttr, "str", StringComparison.Ordinal) ||
-                                 string.Equals(typeAttr, "e", StringComparison.Ordinal))
+                        else if (string.Equals(typeAttr, "str", StringComparison.Ordinal))
+                        {
+                            cell.Value = valueEl != null ? DecodeSpreadsheetString(valueEl.Value) : null;
+                        }
+                        else if (string.Equals(typeAttr, "e", StringComparison.Ordinal))
                         {
                             cell.Value = valueEl?.Value;
                         }
@@ -463,9 +574,21 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                         else if (valueEl != null && !string.IsNullOrEmpty(valueEl.Value))
                         {
                             if (double.TryParse(valueEl.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var num))
-                                cell.Value = num;
+                            {
+                                if (SpreadsheetBuiltInFormats.IsDateTimeFormat(cell.Style.NumberFormatId, cell.Style.NumberFormat) &&
+                                    SpreadsheetBuiltInFormats.TryExcelSerialToDateTime(num, use1904DateSystem, out var dtValue))
+                                {
+                                    cell.Value = dtValue;
+                                }
+                                else
+                                {
+                                    cell.Value = num;
+                                }
+                            }
                             else
+                            {
                                 cell.Value = valueEl.Value;
+                            }
                         }
                     }
                 }
@@ -586,6 +709,20 @@ namespace ExcelExporterImporter.Common.Spreadsheet
             return defaultValue;
         }
 
+        internal static XDocument LoadSafeXml(Stream stream)
+        {
+            var settings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null
+            };
+
+            using (var reader = XmlReader.Create(stream, settings))
+            {
+                return XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+            }
+        }
+
         private static XDocument LoadXmlEntry(Dictionary<string, ZipArchiveEntry> entries, string partPath)
         {
             var normalized = NormalizePartPath(partPath);
@@ -594,11 +731,11 @@ namespace ExcelExporterImporter.Common.Spreadsheet
 
             using (var s = entry.Open())
             {
-                return XDocument.Load(s, LoadOptions.PreserveWhitespace);
+                return LoadSafeXml(s);
             }
         }
 
-        private static string NormalizePartPath(string path)
+        internal static string NormalizePartPath(string path)
         {
             var cleaned = Uri.UnescapeDataString((path ?? string.Empty).Replace('\\', '/')).TrimStart('/');
             var parts = cleaned.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
@@ -619,21 +756,21 @@ namespace ExcelExporterImporter.Common.Spreadsheet
             return string.Join("/", stack.Reverse());
         }
 
-        private static string GetDirectoryPart(string partPath)
+        internal static string GetDirectoryPart(string partPath)
         {
             var normalized = NormalizePartPath(partPath);
             var idx = normalized.LastIndexOf('/');
             return idx < 0 ? string.Empty : normalized.Substring(0, idx);
         }
 
-        private static string GetFileNamePart(string partPath)
+        internal static string GetFileNamePart(string partPath)
         {
             var normalized = NormalizePartPath(partPath);
             var idx = normalized.LastIndexOf('/');
             return idx < 0 ? normalized : normalized.Substring(idx + 1);
         }
 
-        private static string CombinePartPath(string baseDir, string relativePath)
+        internal static string CombinePartPath(string baseDir, string relativePath)
         {
             if (string.IsNullOrEmpty(baseDir))
                 return NormalizePartPath(relativePath);

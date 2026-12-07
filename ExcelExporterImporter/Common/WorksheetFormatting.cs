@@ -5,6 +5,10 @@ namespace ExcelExporterImporter.Common
 {
     internal static class WorksheetFormatting
     {
+        /// <summary>
+        ///     A method that inserts a row at the end of the table indicating that this table can not be imported.
+        /// </summary>
+        /// <param name="worksheet"></param>
         public static void InsertMsgNotBeImported(SpreadsheetWorksheet worksheet)
         {
             var dim = worksheet.Dimension;
@@ -24,6 +28,10 @@ namespace ExcelExporterImporter.Common
             });
         }
 
+        /// <summary>
+        ///     Method that locks all columns in a table
+        /// </summary>
+        /// <param name="worksheet"></param>
         public static void LockAllColumns(SpreadsheetWorksheet worksheet)
         {
             var dim = worksheet.Dimension;
@@ -34,6 +42,11 @@ namespace ExcelExporterImporter.Common
                 LockColumn(worksheet, x);
         }
 
+        /// <summary>
+        ///     Method that locks a column in an excel table
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iCol"></param>
         public static void LockColumn(SpreadsheetWorksheet worksheet, int iCol)
         {
             worksheet.Column(iCol).ApplyStyle(s =>
@@ -45,6 +58,11 @@ namespace ExcelExporterImporter.Common
             });
         }
 
+        /// <summary>
+        ///     Method that locks and formats an ElementType column
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iCol"></param>
         public static void FormattingColElementType(SpreadsheetWorksheet worksheet, int iCol)
         {
             worksheet.Column(iCol).ApplyStyle(s =>
@@ -56,6 +74,13 @@ namespace ExcelExporterImporter.Common
             });
         }
 
+        /// <summary>
+        ///     Modify the format of a formula column
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRowStart"></param>
+        /// <param name="iRowEnd"></param>
+        /// <param name="iCol"></param>
         public static void FormattingColFormula(SpreadsheetWorksheet worksheet, int iRowStart, int iRowEnd, int iCol)
         {
             worksheet.ApplyStyleToRange(iRowStart, iCol, iRowEnd, iCol, s =>
@@ -66,6 +91,14 @@ namespace ExcelExporterImporter.Common
             });
         }
 
+        /// <summary>
+        ///     Format the cell that contains the warning for formulas
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRowStart"></param>
+        /// <param name="iColStart"></param>
+        /// <param name="iRowEnd"></param>
+        /// <param name="iColEnd"></param>
         public static void FormattingRowWarningFormula(SpreadsheetWorksheet worksheet, int iRowStart, int iColStart,
             int iRowEnd, int iColEnd)
         {
@@ -84,6 +117,11 @@ namespace ExcelExporterImporter.Common
             });
         }
 
+        /// <summary>
+        ///     Method that applies the formatting of the header
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRow"></param>
         public static void FormattingTheHeader(SpreadsheetWorksheet worksheet, int iRow)
         {
             var dim = worksheet.Dimension;
@@ -122,6 +160,10 @@ namespace ExcelExporterImporter.Common
             worksheet.Cell(iRow, cols).Style.BorderRight = headerTopBorder;
         }
 
+        /// <summary>
+        ///     Method that formats the Excel table
+        /// </summary>
+        /// <param name="worksheet"></param>
         public static void FormatingTable(SpreadsheetWorksheet worksheet)
         {
             var dim = worksheet.Dimension;
@@ -146,6 +188,10 @@ namespace ExcelExporterImporter.Common
             });
         }
 
+        /// <summary>
+        ///     Automatic resize all columns
+        /// </summary>
+        /// <param name="worksheet"></param>
         public static void AutoFitAllCol(SpreadsheetWorksheet worksheet)
         {
             var dim = worksheet.Dimension;
@@ -156,6 +202,11 @@ namespace ExcelExporterImporter.Common
                 worksheet.Column(x).AutoFit();
         }
 
+        /// <summary>
+        ///     Method to lock a line
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRow"></param>
         public static void LockRow(SpreadsheetWorksheet worksheet, int iRow)
         {
             var dim = worksheet.Dimension;
@@ -171,6 +222,11 @@ namespace ExcelExporterImporter.Common
             });
         }
 
+        /// <summary>
+        ///     Unlocks all cells in a row
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRow"></param>
         public static void Unlock(SpreadsheetWorksheet worksheet, int iRow)
         {
             var dim = worksheet.Dimension;
@@ -186,6 +242,12 @@ namespace ExcelExporterImporter.Common
             });
         }
 
+        /// <summary>
+        ///     Unlocks a cell
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRow"></param>
+        /// <param name="iCol"></param>
         public static void UnlockCell(SpreadsheetWorksheet worksheet, int iRow, int iCol)
         {
             var style = worksheet.Cell(iRow, iCol).Style;
@@ -195,6 +257,11 @@ namespace ExcelExporterImporter.Common
             style.FontColorRgb = CellStyleData.ToArgbHex(Styles.FontColor.CellUnlocked);
         }
 
+        /// <summary>
+        ///     Formats the line that contains the value types
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRow"></param>
         public static void FormattingTheHeaderTypeField(SpreadsheetWorksheet worksheet, int iRow)
         {
             var dim = worksheet.Dimension;
@@ -233,6 +300,11 @@ namespace ExcelExporterImporter.Common
             worksheet.Cell(iRow, cols).Style.BorderRight = outerBorder;
         }
 
+        /// <summary>
+        ///     Formats a line of subtotal level 1
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRow"></param>
         public static void FormatingLevel1(SpreadsheetWorksheet worksheet, int iRow)
         {
             FormatSummaryRow(
@@ -244,6 +316,11 @@ namespace ExcelExporterImporter.Common
                 SpreadsheetBorderStyle.Medium);
         }
 
+        /// <summary>
+        ///     Formats a line of subtotal level 2
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRow"></param>
         public static void FormatingLevel2(SpreadsheetWorksheet worksheet, int iRow)
         {
             FormatSummaryRow(
@@ -255,6 +332,11 @@ namespace ExcelExporterImporter.Common
                 SpreadsheetBorderStyle.Medium);
         }
 
+        /// <summary>
+        ///     Formats a line of total
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRow"></param>
         public static void FormatingTotalRow(SpreadsheetWorksheet worksheet, int iRow)
         {
             FormatSummaryRow(
@@ -266,6 +348,11 @@ namespace ExcelExporterImporter.Common
                 SpreadsheetBorderStyle.Thick);
         }
 
+        /// <summary>
+        ///     Freezes a row of the Excel table
+        /// </summary>
+        /// <param name="worksheet"></param>
+        /// <param name="iRow"></param>
         public static void FreezeRow(SpreadsheetWorksheet worksheet, int iRow)
         {
             worksheet.FreezePanes(iRow, 1);

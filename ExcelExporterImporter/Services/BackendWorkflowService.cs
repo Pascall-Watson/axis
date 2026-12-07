@@ -352,14 +352,13 @@ namespace ExcelExporterImporter.Services
 
         private static int GetImportWorkUnits(SpreadsheetWorksheet worksheet)
         {
-            if (worksheet == null || worksheet.Dimension == null)
+            var dimension = worksheet?.Dimension;
+            if (dimension == null || dimension.EndRow < ScheduleImportFirstDataRow)
                 return 0;
 
-            if (worksheet.Dimension.EndRow < ScheduleImportFirstDataRow)
-                return 0;
-
+            var endRow = dimension.EndRow;
             var count = 0;
-            for (var rowIndex = ScheduleImportFirstDataRow; rowIndex <= worksheet.Dimension.EndRow; rowIndex++)
+            for (var rowIndex = ScheduleImportFirstDataRow; rowIndex <= endRow; rowIndex++)
             {
                 if (!string.IsNullOrEmpty(Convert.ToString(worksheet.GetCellValue(rowIndex, 1))))
                     count++;

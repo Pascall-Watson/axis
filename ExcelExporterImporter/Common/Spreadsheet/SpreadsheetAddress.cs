@@ -121,14 +121,44 @@ namespace ExcelExporterImporter.Common.Spreadsheet
 
         /// <summary>
         /// Shifts A1-style row references in a formula when <paramref name="rowCount"/> rows are inserted at <paramref name="insertAtRow"/>.
-        /// Skips quoted string literals and function names.
+        /// Skips quoted string literals, sheet names, and function names.
         /// </summary>
         public static string ShiftFormulaRows(string formula, int insertAtRow, int rowCount)
         {
             if (string.IsNullOrEmpty(formula) || rowCount == 0)
                 return formula;
 
-            var sb = new StringBuilder(formula.Length + 8);
+            return TransformFormulaReferences(formula, (colAbs, colIdx, rowAbs, rowNum) =>
+            {
+                if (rowNum < insertAtRow)
+                    return (colIdx, rowNum, false);
+
+                return (colIdx, Math.Max(1, Math.Min(1048576, rowNum + rowCount)), true);
+            });
+        }
+
+        /// <summary>
+        /// Translates relative A1-style cell references in a shared-formula master by (<paramref name="rowDelta"/>, <paramref name="colDelta"/>).
+        /// Absolute references marked with '$' are preserved unchanged.
+        /// </summary>
+        public static string OffsetFormulaReferences(string formula, int rowDelta, int colDelta)
+        {
+            if (string.IsNullOrEmpty(formula) || (rowDelta == 0 && colDelta == 0))
+                return formula;
+
+            return TransformFormulaReferences(formula, (colAbs, colIdx, rowAbs, rowNum) =>
+            {
+                var newCol = colAbs ? colIdx : Math.Max(1, Math.Min(16384, colIdx + colDelta));
+                var newRow = rowAbs ? rowNum : Math.Max(1, Math.Min(1048576, rowNum + rowDelta));
+                return (newCol, newRow, newCol != colIdx || newRow != rowNum);
+            });
+        }
+
+        private static string TransformFormulaReferences(
+            string formula,
+            Func<bool, int, bool, int, (int NewCol, int NewRow, bool Changed)> transform)
+        {
+            StringBuilder sb = null;
             var i = 0;
             while (i < formula.Length)
             {
@@ -137,17 +167,15 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                 // Skip quoted string literals ("...")
                 if (ch == '"')
                 {
-                    sb.Append(ch);
+                    var start = i;
                     i++;
                     while (i < formula.Length)
                     {
-                        sb.Append(formula[i]);
                         if (formula[i] == '"')
                         {
                             i++;
                             if (i < formula.Length && formula[i] == '"')
                             {
-                                sb.Append(formula[i]);
                                 i++;
                                 continue;
                             }
@@ -158,23 +186,22 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                         i++;
                     }
 
+                    sb?.Append(formula, start, i - start);
                     continue;
                 }
 
                 // Skip single-quoted sheet names ('Sheet 1'!)
                 if (ch == '\'')
                 {
-                    sb.Append(ch);
+                    var start = i;
                     i++;
                     while (i < formula.Length)
                     {
-                        sb.Append(formula[i]);
                         if (formula[i] == '\'')
                         {
                             i++;
                             if (i < formula.Length && formula[i] == '\'')
                             {
-                                sb.Append(formula[i]);
                                 i++;
                                 continue;
                             }
@@ -185,6 +212,7 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                         i++;
                     }
 
+                    sb?.Append(formula, start, i - start);
                     continue;
                 }
 
@@ -219,22 +247,36 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                             pos++;
 
                         var rowLen = pos - rowStart;
-                        var validEnd = pos == formula.Length || (!IsIdentifierChar(formula[pos]) && formula[pos] != '(');
+                        var validEnd = pos == formula.Length ||
+                                       (!IsIdentifierChar(formula[pos]) && formula[pos] != '(' && formula[pos] != '!');
                         if (rowLen > 0 && validEnd)
                         {
                             var colLetters = formula.Substring(colStart, colLen);
+                            var colIdx = ColumnLettersToIndex(colLetters);
                             var rowText = formula.Substring(rowStart, rowLen);
-                            if (ColumnLettersToIndex(colLetters) <= 16384 &&
+                            if (colIdx <= 16384 &&
                                 int.TryParse(rowText, NumberStyles.None, CultureInfo.InvariantCulture, out var rowNum) &&
                                 rowNum >= 1 && rowNum <= 1048576)
                             {
-                                if (rowNum >= insertAtRow)
-                                    rowNum = Math.Max(1, rowNum + rowCount);
+                                var (newCol, newRow, changed) = transform(colAbs, colIdx, rowAbs, rowNum);
+                                if (changed)
+                                {
+                                    if (sb == null)
+                                    {
+                                        sb = new StringBuilder(formula.Length + 8);
+                                        sb.Append(formula, 0, i);
+                                    }
 
-                                if (colAbs) sb.Append('$');
-                                sb.Append(colLetters);
-                                if (rowAbs) sb.Append('$');
-                                sb.Append(rowNum.ToString(CultureInfo.InvariantCulture));
+                                    if (colAbs) sb.Append('$');
+                                    sb.Append(newCol == colIdx ? colLetters : ColumnIndexToLetters(newCol));
+                                    if (rowAbs) sb.Append('$');
+                                    sb.Append(newRow.ToString(CultureInfo.InvariantCulture));
+                                }
+                                else
+                                {
+                                    sb?.Append(formula, i, pos - i);
+                                }
+
                                 i = pos;
                                 continue;
                             }
@@ -242,11 +284,11 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                     }
                 }
 
-                sb.Append(ch);
+                sb?.Append(ch);
                 i++;
             }
 
-            return sb.ToString();
+            return sb != null ? sb.ToString() : formula;
         }
 
         private static bool IsAsciiLetter(char ch)

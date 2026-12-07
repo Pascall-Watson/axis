@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 
 namespace ExcelExporterImporter.Common.Spreadsheet
@@ -85,6 +86,7 @@ namespace ExcelExporterImporter.Common.Spreadsheet
 
         public bool Locked { get; set; } = true;
         public string NumberFormat { get; set; }
+        public int? NumberFormatId { get; set; }
 
         public CellStyleData Clone()
         {
@@ -105,7 +107,8 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                 VerticalAlignment = VerticalAlignment,
                 WrapText = WrapText,
                 Locked = Locked,
-                NumberFormat = NumberFormat
+                NumberFormat = NumberFormat,
+                NumberFormatId = NumberFormatId
             };
         }
 
@@ -153,7 +156,8 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                    && VerticalAlignment == other.VerticalAlignment
                    && WrapText == other.WrapText
                    && Locked == other.Locked
-                   && string.Equals(NumberFormat ?? string.Empty, other.NumberFormat ?? string.Empty, StringComparison.Ordinal);
+                   && string.Equals(NumberFormat ?? string.Empty, other.NumberFormat ?? string.Empty, StringComparison.Ordinal)
+                   && NumberFormatId == other.NumberFormatId;
         }
 
         public override bool Equals(object obj)
@@ -182,8 +186,210 @@ namespace ExcelExporterImporter.Common.Spreadsheet
                 hash = hash * 31 + WrapText.GetHashCode();
                 hash = hash * 31 + Locked.GetHashCode();
                 hash = hash * 31 + (NumberFormat ?? string.Empty).GetHashCode();
+                hash = hash * 31 + (NumberFormatId ?? 0);
                 return hash;
             }
+        }
+    }
+
+    internal static class SpreadsheetBuiltInFormats
+    {
+        private static readonly Dictionary<int, string> IdToCode = new Dictionary<int, string>
+        {
+            [0] = "General",
+            [1] = "0",
+            [2] = "0.00",
+            [3] = "#,##0",
+            [4] = "#,##0.00",
+            [9] = "0%",
+            [10] = "0.00%",
+            [11] = "0.00E+00",
+            [12] = "# ?/?",
+            [13] = "# ??/??",
+            [14] = "mm-dd-yy",
+            [15] = "d-mmm-yy",
+            [16] = "d-mmm",
+            [17] = "mmm-yy",
+            [18] = "h:mm AM/PM",
+            [19] = "h:mm:ss AM/PM",
+            [20] = "h:mm",
+            [21] = "h:mm:ss",
+            [22] = "m/d/yy h:mm",
+            [37] = "#,##0 ;(#,##0)",
+            [38] = "#,##0 ;[Red](#,##0)",
+            [39] = "#,##0.00;(#,##0.00)",
+            [40] = "#,##0.00;[Red](#,##0.00)",
+            [45] = "mm:ss",
+            [46] = "[h]:mm:ss",
+            [47] = "mmss.0",
+            [48] = "##0.0E+0",
+            [49] = "@"
+        };
+
+        private static readonly Dictionary<string, int> CodeToId = BuildReverseMap();
+
+        private static Dictionary<string, int> BuildReverseMap()
+        {
+            var map = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (var kv in IdToCode)
+            {
+                if (!map.ContainsKey(kv.Value))
+                    map[kv.Value] = kv.Key;
+            }
+
+            return map;
+        }
+
+        public static bool TryGetFormatCode(int numFmtId, out string formatCode)
+        {
+            return IdToCode.TryGetValue(numFmtId, out formatCode);
+        }
+
+        public static bool TryGetBuiltInId(string formatCode, out int numFmtId)
+        {
+            if (string.IsNullOrEmpty(formatCode))
+            {
+                numFmtId = 0;
+                return false;
+            }
+
+            return CodeToId.TryGetValue(formatCode, out numFmtId);
+        }
+
+        public static bool IsDateTimeFormat(int? numFmtId, string formatCode)
+        {
+            if (numFmtId.HasValue)
+            {
+                var id = numFmtId.Value;
+                if ((id >= 14 && id <= 22) || (id >= 45 && id <= 47))
+                    return true;
+
+                // Explicitly non-date built-in IDs when no custom override code is given
+                if (id < 164 && IdToCode.ContainsKey(id))
+                    return false;
+            }
+
+            if (string.IsNullOrWhiteSpace(formatCode) ||
+                string.Equals(formatCode, "General", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(formatCode, "@", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            // Inspect the first section (positive numbers) after stripping quoted literals, escaped chars, and non-elapsed bracket tokens.
+            var inQuotes = false;
+            for (var i = 0; i < formatCode.Length; i++)
+            {
+                var ch = formatCode[i];
+                if (inQuotes)
+                {
+                    if (ch == '"')
+                        inQuotes = false;
+                    continue;
+                }
+
+                if (ch == '"')
+                {
+                    inQuotes = true;
+                    continue;
+                }
+
+                if (ch == '\\' || ch == '_' || ch == '*')
+                {
+                    i++;
+                    continue;
+                }
+
+                if (ch == ';')
+                    break;
+
+                if (ch == '[')
+                {
+                    var closeIdx = formatCode.IndexOf(']', i + 1);
+                    if (closeIdx < 0)
+                        break;
+
+                    var token = formatCode.Substring(i + 1, closeIdx - i - 1).Trim();
+                    if (IsElapsedTimeToken(token))
+                        return true;
+
+                    i = closeIdx;
+                    continue;
+                }
+
+                var lower = char.ToLowerInvariant(ch);
+                if (lower == 'y' || lower == 'm' || lower == 'd' || lower == 'h' || lower == 's')
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static bool IsElapsedTimeToken(string token)
+        {
+            if (string.IsNullOrEmpty(token))
+                return false;
+
+            var first = char.ToLowerInvariant(token[0]);
+            if (first != 'h' && first != 'm' && first != 's')
+                return false;
+
+            for (var i = 1; i < token.Length; i++)
+            {
+                if (char.ToLowerInvariant(token[i]) != first)
+                    return false;
+            }
+
+            return true;
+        }
+
+        public static bool TryExcelSerialToDateTime(double serial, bool use1904DateSystem, out DateTime value)
+        {
+            value = default;
+            if (double.IsNaN(serial) || double.IsInfinity(serial) || serial < 0)
+                return false;
+
+            if (use1904DateSystem)
+            {
+                if (serial >= 2957004.0)
+                    return false;
+
+                value = new DateTime(1904, 1, 1).AddDays(serial);
+                return true;
+            }
+
+            if (serial >= 2958466.0)
+                return false;
+
+            // Excel 1900 date system includes the non-existent 1900-02-29 (serial 60).
+            if (serial >= 60.0)
+            {
+                value = new DateTime(1899, 12, 30).AddDays(serial);
+                return true;
+            }
+
+            if (serial >= 1.0)
+            {
+                value = new DateTime(1899, 12, 31).AddDays(serial);
+                return true;
+            }
+
+            value = new DateTime(1899, 12, 30).AddDays(serial);
+            return true;
+        }
+
+        public static double DateTimeToExcelSerial(DateTime value, bool use1904DateSystem)
+        {
+            if (use1904DateSystem)
+                return (value - new DateTime(1904, 1, 1)).TotalDays;
+
+            if (value >= new DateTime(1900, 3, 1))
+                return (value - new DateTime(1899, 12, 30)).TotalDays;
+
+            if (value >= new DateTime(1900, 1, 1))
+                return (value - new DateTime(1899, 12, 31)).TotalDays;
+
+            return value.ToOADate();
         }
     }
 
