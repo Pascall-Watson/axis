@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Xunit;
 
@@ -115,14 +117,14 @@ namespace ExcelExporterImporter.Tests
                 ["OutputFilePath"] = ("System.String", true),
                 ["ScheduleUniqueIds"] = ("System.Collections.Generic.IList`1[System.String]", true),
             });
-            Assert.NotNull(exportRequestType.GetConstructor(Type.EmptyTypes));
+            AssertPublicConstructors(exportRequestType, Array.Empty<string>());
 
             var importRequestType = AssertDtoProperties(assembly, "ImportRequest", new Dictionary<string, (string TypeName, bool Writable)>
             {
                 ["WorkbookFilePath"] = ("System.String", true),
                 ["ItemUniqueIds"] = ("System.Collections.Generic.IList`1[System.String]", true),
             });
-            Assert.NotNull(importRequestType.GetConstructor(Type.EmptyTypes));
+            AssertPublicConstructors(importRequestType, Array.Empty<string>());
 
             var operationResultType = AssertDtoProperties(assembly, "OperationResult", new Dictionary<string, (string TypeName, bool Writable)>
             {
@@ -139,13 +141,58 @@ namespace ExcelExporterImporter.Tests
             Assert.NotNull(cancelledProp);
             Assert.Equal("ExcelExporterImporter.Interop.OperationResult", FormatTypeName(cancelledProp.PropertyType));
 
-            AssertDtoProperties(assembly, "OperationSummary", new Dictionary<string, (string TypeName, bool Writable)>
+            AssertPublicConstructors(
+                operationResultType,
+                new[]
+                {
+                    "System.Boolean",
+                    "System.Collections.Generic.IList`1[System.String]",
+                    "System.Collections.Generic.IList`1[System.String]",
+                },
+                new[]
+                {
+                    "System.Boolean",
+                    "System.Collections.Generic.IList`1[System.String]",
+                    "System.Collections.Generic.IList`1[System.String]",
+                    "ExcelExporterImporter.Interop.OperationSummary",
+                },
+                new[]
+                {
+                    "System.Boolean",
+                    "System.Collections.Generic.IList`1[System.String]",
+                    "System.Collections.Generic.IList`1[System.String]",
+                    "ExcelExporterImporter.Interop.OperationSummary",
+                    "System.Boolean",
+                    "System.String",
+                    "System.String",
+                    "System.String",
+                });
+
+            var fullOperationResultCtor = operationResultType
+                .GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+                .Single(c => c.GetParameters().Length == 8);
+            foreach (var optionalParam in fullOperationResultCtor.GetParameters().Skip(5))
+            {
+                Assert.True(optionalParam.IsOptional, $"OperationResult parameter '{optionalParam.Name}' must remain optional.");
+                Assert.Null(optionalParam.RawDefaultValue);
+            }
+
+            var operationSummaryType = AssertDtoProperties(assembly, "OperationSummary", new Dictionary<string, (string TypeName, bool Writable)>
             {
                 ["RequestedCount"] = ("System.Int32", false),
                 ["SucceededCount"] = ("System.Int32", false),
                 ["FailedCount"] = ("System.Int32", false),
                 ["SkippedCount"] = ("System.Int32", false),
             });
+            AssertPublicConstructors(
+                operationSummaryType,
+                new[]
+                {
+                    "System.Int32",
+                    "System.Int32",
+                    "System.Int32",
+                    "System.Int32",
+                });
 
             AssertDtoProperties(assembly, "ProgressInfo", new Dictionary<string, (string TypeName, bool Writable)>
             {
@@ -156,24 +203,82 @@ namespace ExcelExporterImporter.Tests
         }
 
         [Fact]
-        public void BuildScript_EmitsInteropContractVersionInManifestFromInteropSource()
+        public void ManifestHelpers_ExtractInteropContractVersionAndWriteMatchingManifestJson()
         {
+            using var context = CreateMetadataLoadContext(out var assembly);
+            var interopType = assembly.GetType($"{InteropNamespace}.ExcelExporterImporterInterop", throwOnError: true);
+            var compiledContractVersion = interopType
+                .GetField("InteropContractVersion", BindingFlags.Public | BindingFlags.Static)
+                ?.GetRawConstantValue() as string;
+            Assert.False(string.IsNullOrWhiteSpace(compiledContractVersion));
+
             var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
-            var scriptPath = Path.Combine(repoRoot, "scripts", "Build-PyRevitHybrid.ps1");
+            var helpersPath = Path.Combine(repoRoot, "scripts", "AxisManifest.ps1");
+            var buildScriptPath = Path.Combine(repoRoot, "scripts", "Build-PyRevitHybrid.ps1");
             var interopSourcePath = Path.Combine(repoRoot, "ExcelExporterImporter", "Interop", "ExcelExporterImporterInterop.cs");
-            Assert.True(File.Exists(scriptPath), $"Build script not found at {scriptPath}");
+            Assert.True(File.Exists(helpersPath), $"Manifest helpers script not found at {helpersPath}");
+            Assert.True(File.Exists(buildScriptPath), $"Build script not found at {buildScriptPath}");
             Assert.True(File.Exists(interopSourcePath), $"Interop source not found at {interopSourcePath}");
 
-            var scriptContent = File.ReadAllText(scriptPath);
-            Assert.Contains("interopContractVersion", scriptContent);
-            Assert.Contains("Get-InteropContractVersion", scriptContent);
+            // Ensure the build entry point wires up the isolated helper module.
+            var buildScriptContent = File.ReadAllText(buildScriptPath);
+            Assert.Contains("AxisManifest.ps1", buildScriptContent);
+            Assert.Contains("Get-InteropContractVersion", buildScriptContent);
+            Assert.Contains("-ManifestInteropContractVersion", buildScriptContent);
 
-            var interopSource = File.ReadAllText(interopSourcePath);
-            var match = Regex.Match(
-                interopSource,
-                @"public\s+const\s+string\s+InteropContractVersion\s*=\s*""(\d+\.\d+)""\s*;");
-            Assert.True(match.Success, "Interop source must match the pattern parsed by Build-PyRevitHybrid.ps1.");
-            Assert.Equal(ExpectedContractVersion, match.Groups[1].Value);
+            var tempDir = Path.Combine(Path.GetTempPath(), $"axis_manifest_contract_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var psCommand =
+                    "$ErrorActionPreference = 'Stop'; " +
+                    ". $env:AXIS_TEST_HELPERS_PATH; " +
+                    "$contractVersion = Get-InteropContractVersion -InteropSourcePath $env:AXIS_TEST_INTEROP_SOURCE; " +
+                    "$null = Write-ManifestJson " +
+                    "-RootDir $env:AXIS_TEST_OUTPUT_DIR " +
+                    "-ManifestVersion '1.0.0.0' " +
+                    "-ManifestBuildId 'contract-test' " +
+                    "-ManifestInteropContractVersion $contractVersion " +
+                    "-ManifestInstallPath 'C:\\Program Files\\Pascall-Watson\\Axis' " +
+                    "-SupportedVersions @('2024', '2025', '2026', '2027')";
+
+                var (exitCode, stdout, stderr) = RunPowerShellCommand(
+                    psCommand,
+                    new Dictionary<string, string>
+                    {
+                        ["AXIS_TEST_HELPERS_PATH"] = helpersPath,
+                        ["AXIS_TEST_INTEROP_SOURCE"] = interopSourcePath,
+                        ["AXIS_TEST_OUTPUT_DIR"] = tempDir,
+                    });
+
+                Assert.True(exitCode == 0, $"Manifest helper execution failed (exit {exitCode}). stdout: {stdout} stderr: {stderr}");
+
+                var manifestPath = Path.Combine(tempDir, "manifest.json");
+                Assert.True(File.Exists(manifestPath), $"Expected manifest.json at {manifestPath}");
+
+                var rawBytes = File.ReadAllBytes(manifestPath);
+                var hasUtf8Bom = rawBytes.Length >= 3 && rawBytes[0] == 0xEF && rawBytes[1] == 0xBB && rawBytes[2] == 0xBF;
+                Assert.False(hasUtf8Bom, "manifest.json must be written as UTF-8 without BOM.");
+
+                using var json = JsonDocument.Parse(rawBytes);
+                var root = json.RootElement;
+                Assert.Equal("1.0", root.GetProperty("schemaVersion").GetString());
+                Assert.Equal("axis", root.GetProperty("tool").GetString());
+                Assert.Equal("1.0.0.0", root.GetProperty("version").GetString());
+                Assert.Equal("contract-test", root.GetProperty("buildId").GetString());
+                Assert.Equal(compiledContractVersion, root.GetProperty("interopContractVersion").GetString());
+                Assert.Equal(@"C:\Program Files\Pascall-Watson\Axis", root.GetProperty("installPath").GetString());
+                Assert.Equal(
+                    new[] { "2024", "2025", "2026", "2027" },
+                    root.GetProperty("supportedRevitVersions").EnumerateArray().Select(e => e.GetString()).ToArray());
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
         }
 
         private static MetadataLoadContext CreateMetadataLoadContext(out Assembly targetAssembly)
@@ -272,6 +377,84 @@ namespace ExcelExporterImporter.Tests
             }
 
             return type;
+        }
+
+        private static void AssertPublicConstructors(Type type, params string[][] expectedSignatures)
+        {
+            var actualSignatures = type
+                .GetConstructors(BindingFlags.Public | BindingFlags.Instance)
+                .Select(ctor => string.Join(
+                    ", ",
+                    ctor.GetParameters().Select(p => FormatTypeName(p.ParameterType))))
+                .OrderBy(sig => sig, StringComparer.Ordinal)
+                .ToArray();
+
+            var formattedExpected = expectedSignatures
+                .Select(sig => string.Join(", ", sig))
+                .OrderBy(sig => sig, StringComparer.Ordinal)
+                .ToArray();
+
+            Assert.Equal(formattedExpected, actualSignatures);
+        }
+
+        private static (int ExitCode, string Stdout, string Stderr) RunPowerShellCommand(
+            string command,
+            IDictionary<string, string> environmentOverrides)
+        {
+            var shellExecutable = ResolvePowerShellExecutable();
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = shellExecutable,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            };
+            startInfo.ArgumentList.Add("-NoProfile");
+            startInfo.ArgumentList.Add("-NonInteractive");
+            if (OperatingSystem.IsWindows())
+            {
+                startInfo.ArgumentList.Add("-ExecutionPolicy");
+                startInfo.ArgumentList.Add("Bypass");
+            }
+
+            startInfo.ArgumentList.Add("-Command");
+            startInfo.ArgumentList.Add(command);
+
+            foreach (var entry in environmentOverrides)
+            {
+                startInfo.Environment[entry.Key] = entry.Value;
+            }
+
+            using var process = Process.Start(startInfo);
+            Assert.NotNull(process);
+
+            var stdoutTask = process.StandardOutput.ReadToEndAsync();
+            var stderrTask = process.StandardError.ReadToEndAsync();
+            Assert.True(process.WaitForExit(30_000), "PowerShell manifest helper timed out.");
+            return (process.ExitCode, stdoutTask.GetAwaiter().GetResult(), stderrTask.GetAwaiter().GetResult());
+        }
+
+        private static string ResolvePowerShellExecutable()
+        {
+            var candidates = OperatingSystem.IsWindows()
+                ? new[] { "pwsh.exe", "powershell.exe" }
+                : new[] { "pwsh" };
+
+            var pathVar = Environment.GetEnvironmentVariable("PATH") ?? string.Empty;
+            foreach (var candidate in candidates)
+            {
+                foreach (var dir in pathVar.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var fullPath = Path.Combine(dir.Trim(), candidate);
+                    if (File.Exists(fullPath))
+                    {
+                        return fullPath;
+                    }
+                }
+            }
+
+            return candidates[^1];
         }
 
         private static string FormatTypeName(Type type)
