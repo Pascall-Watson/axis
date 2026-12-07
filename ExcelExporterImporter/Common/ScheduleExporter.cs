@@ -4,8 +4,7 @@ using System.Data;
 using System.Linq;
 using System.Threading;
 using Autodesk.Revit.DB;
-using OfficeOpenXml;
-using OfficeOpenXml.Style;
+using ExcelExporterImporter.Common.Spreadsheet;
 
 namespace ExcelExporterImporter.Common
 {
@@ -38,7 +37,7 @@ namespace ExcelExporterImporter.Common
         /// <param name="worksheet">Excel file</param>
         /// <param name="parametersSettings">ParametersSettings</param>
         /// <returns></returns>
-        public void ExportViewSchedule(Document doc, ViewSchedule schedule, ExcelWorksheet worksheet,
+        internal void ExportViewSchedule(Document doc, ViewSchedule schedule, SpreadsheetWorksheet worksheet,
             ParametersSettings parametersSettings)
         {
             var appliedParameters = parametersSettings.ParametersTranslations
@@ -185,15 +184,15 @@ namespace ExcelExporterImporter.Common
             }
 
             //===========================================================================================================================================================================
-            worksheet.Cells.LoadFromDataTable(dt, true);
+            worksheet.LoadFromDataTable(dt, true);
             //Insert one row at the top to store schedule unique id
             worksheet.InsertRow(ScheduleGuidRow, 1);
-            worksheet.Cells[ScheduleGuidRow, ScheduleGuidColumn].Value = schedule.UniqueId;
+            worksheet.SetCellValue(ScheduleGuidRow, ScheduleGuidColumn, schedule.UniqueId);
             //Hide the first column
             worksheet.Column(ScheduleGuidColumn).Hidden = true;
             //Hide the first row
             worksheet.Row(ScheduleGuidRow).Hidden = true;
-            worksheet.View.FreezePanes(3, 1); //We freeze the menu
+            worksheet.FreezePanes(3, 1); //We freeze the menu
             FormatWorksheet(doc, schedule, worksheet, fieldsList, dt, LstParameter, LstLastTypeFamilly);
         }
 
@@ -208,14 +207,14 @@ namespace ExcelExporterImporter.Common
         /// <param name="LstParameter">Parameter list</param>
         /// <param name="LstLastTypeFamilly">List of unlocked cells for item types</param>
         /// <returns></returns>
-        private void FormatWorksheet(Document doc, ViewSchedule schedule, ExcelWorksheet worksheet,
+        private void FormatWorksheet(Document doc, ViewSchedule schedule, SpreadsheetWorksheet worksheet,
             List<ScheduleField> fieldsList, DataTable dt, Dictionary<long, Parameter> LstParameter,
             Dictionary<string, int> LstLastTypeFamilly)
         {
             var iStartCol = 3;
             var iRowAjust = 1;
             var iStartRow = 3;
-            var iTotalRows = worksheet.Dimension.Rows; //Gives the total number of lines
+            var iTotalRows = worksheet.Dimension.EndRow; //Gives the total number of lines
             var ListColHidden = new List<int> {1, 2}; //List which contains the numbers which must be hidden
             var ListColFormula = new List<int>(); //List of columns which contains a formula
 
@@ -245,7 +244,7 @@ namespace ExcelExporterImporter.Common
                     format = RevitUtilities.GetUnitTypeSymbol(doc, scheduleFieldDataTypeId);
                 }
                 format = format.IndexOf(" ") > 0 ? format.Replace(" ", " \"") + "\"" : format;
-                if (!string.IsNullOrEmpty(format)) worksheet.Column(colIndex).Style.Numberformat.Format = format;
+                if (!string.IsNullOrEmpty(format)) worksheet.Column(colIndex).ApplyStyle(s => s.NumberFormat = format);
                 //Change the color of the column if it can not be modified
                 if (dt.Columns[fieldId].ReadOnly || scheduleField.FieldType == ScheduleFieldType.Count ||
                     scheduleField.FieldType == ScheduleFieldType.Formula ||
@@ -255,15 +254,15 @@ namespace ExcelExporterImporter.Common
                 }
                 else
                 {
-                    worksheet.Column(colIndex).Style.Locked = false;
+                    worksheet.Column(colIndex).ApplyStyle(s => s.Locked = false);
                     //===================We indicate the cells for the ElementType columns which can be modified and we lock the others==============
                     if (scheduleField.FieldType == ScheduleFieldType.ElementType && LstLastTypeFamilly.Count > 0)
                     {
                         RevitUtilities.FormattingColElementType(worksheet, colIndex);
                         for (var iRow = iStartRow; iRow <= iTotalRows; iRow++)
-                            if (worksheet.Cells[iRow, 2].Value != null)
+                            if (worksheet.GetCellValue(iRow, 2) != null)
                             {
-                                var sTypeAndFamilly = worksheet.Cells[iRow, 2].Value.ToString();
+                                var sTypeAndFamilly = worksheet.GetCellValue(iRow, 2).ToString();
                                 var iPosition = LstLastTypeFamilly[sTypeAndFamilly];
                                 if (iPosition > 0)
                                 {
@@ -272,14 +271,14 @@ namespace ExcelExporterImporter.Common
                                         //Unlock the cell
                                         RevitUtilities.UnlockCell(worksheet, iRow, colIndex);
                                         //Addition "" to not have 0 for null cell
-                                        if (worksheet.Cells[iRow, colIndex].Value == null)
-                                            worksheet.Cells[iRow, colIndex].Value = "";
+                                        if (worksheet.GetCellValue(iRow, colIndex) == null)
+                                            worksheet.SetCellValue(iRow, colIndex, "");
                                     }
                                     else
                                     {
                                         //Adding a formula
-                                        worksheet.Cells[iRow, colIndex].Formula =
-                                            "=" + worksheet.Cells[iPosition + iRowAjust, colIndex].Address;
+                                        worksheet.SetCellFormula(iRow, colIndex,
+                                            "=" + SpreadsheetAddress.FormatCell(iPosition + iRowAjust, colIndex));
                                     }
                                 }
                             }
@@ -307,7 +306,7 @@ namespace ExcelExporterImporter.Common
                 var bSubRow = false;
                 for (var rowIndex = groupFirstRow; rowIndex <= iTotalRows; rowIndex++)
                 {
-                    var sIdRowIndex = worksheet.Cells[rowIndex, 1].Value + "";
+                    var sIdRowIndex = worksheet.GetCellValue(rowIndex, 1) + "";
                     if (sIdRowIndex == "")
                     {
                         bSubRow = true;
@@ -315,17 +314,20 @@ namespace ExcelExporterImporter.Common
                     }
 
                     var sCellValue = "StringEmpty";
-                    if (worksheet.Cells[rowIndex, colIndex].Value != null)
+                    var currentVal = worksheet.GetCellValue(rowIndex, colIndex);
+                    if (currentVal != null)
                     {
-                        sCellValue = worksheet.Cells[rowIndex, colIndex].Value.ToString();
+                        sCellValue = currentVal.ToString();
                     }
-                    else if (worksheet.Cells[rowIndex, colIndex].Formula != null)
+                    else
                     {
-                        var sFormula = worksheet.Cells[rowIndex, colIndex].Formula;
-                        if (sFormula != "")
+                        var sFormula = worksheet.GetCellFormula(rowIndex, colIndex);
+                        if (!string.IsNullOrEmpty(sFormula))
                         {
-                            var sCell = sFormula.Substring(1, sFormula.Length - 1);
-                            sCellValue = worksheet.Cells[sCell].Value.ToString();
+                            var sCell = sFormula.StartsWith("=", StringComparison.Ordinal)
+                                ? sFormula.Substring(1)
+                                : sFormula;
+                            sCellValue = Convert.ToString(worksheet.GetCellValue(sCell)) ?? string.Empty;
                         }
                     }
 
@@ -366,7 +368,7 @@ namespace ExcelExporterImporter.Common
             if (level > 0)
             {
                 var iFirstRow = 3;
-                var iLastRow = worksheet.Dimension.Rows;
+                var iLastRow = worksheet.Dimension.EndRow;
                 var iNewRow = iLastRow + 1;
 
                 worksheet.InsertRow(iNewRow, 1);
@@ -376,11 +378,11 @@ namespace ExcelExporterImporter.Common
                     var fieldId = field.GetName();
                     var columnIndex = dt.Columns[fieldId].Ordinal + 1;
                     if (field.IsDisplayTypeTotals())
-                        worksheet.Cells[iNewRow, columnIndex].Formula = string.Format("=SUBTOTAL(9,{0})",
-                            worksheet.Cells[iFirstRow, columnIndex, iLastRow, columnIndex].Address);
+                        worksheet.SetCellFormula(iNewRow, columnIndex, string.Format("=SUBTOTAL(9,{0})",
+                            SpreadsheetAddress.FormatRange(iFirstRow, columnIndex, iLastRow, columnIndex)));
                     if (field.FieldType == ScheduleFieldType.Count)
-                        worksheet.Cells[iNewRow, columnIndex].Formula = string.Format("=SUBTOTAL(9,{0})",
-                            worksheet.Cells[iFirstRow, columnIndex, iLastRow, columnIndex].Address);
+                        worksheet.SetCellFormula(iNewRow, columnIndex, string.Format("=SUBTOTAL(9,{0})",
+                            SpreadsheetAddress.FormatRange(iFirstRow, columnIndex, iLastRow, columnIndex)));
                 }
 
                 //Format for the total line
@@ -394,7 +396,7 @@ namespace ExcelExporterImporter.Common
             var iCol = iStartCol;
             foreach (var FieldItem in fieldsList)
             {
-                worksheet.Cells[iHeaderRow + 1, iCol].Value = FieldItem.ColumnHeading;
+                worksheet.SetCellValue(iHeaderRow + 1, iCol, FieldItem.ColumnHeading);
                 var sParamType = string.Empty;
                 var fieldParameterId = GetElementIdValue(FieldItem.ParameterId);
                 if (LstParameter.ContainsKey(fieldParameterId))
@@ -406,7 +408,7 @@ namespace ExcelExporterImporter.Common
                     else if (sParamType == "YesNo") sParamType = "TrueFalse";
                 }
 
-                worksheet.Cells[iHeaderRow + 2, iCol].Value = sParamType;
+                worksheet.SetCellValue(iHeaderRow + 2, iCol, sParamType);
                 iCol++;
             }
 
@@ -416,16 +418,17 @@ namespace ExcelExporterImporter.Common
             ) //If it has formula columns, change the color of the column and display which indicates that the formulas are not exportable.
             {
                 foreach (var iColu in ListColFormula)
-                    RevitUtilities.FormattingColFormula(worksheet, iStartRow, worksheet.Dimension.Rows, iColu);
-                var iRowInsert = worksheet.Dimension.Rows + 2;
-                var iColInsertEnd = worksheet.Dimension.Columns;
-                worksheet.Cells[iRowInsert, 2].Value = Resources.WarningFormula;
-                worksheet.Cells[iRowInsert, 2, iRowInsert, iColInsertEnd].Merge = true;
-                worksheet.Cells[iRowInsert, 2, iRowInsert, iColInsertEnd].Style.WrapText = true;
-                worksheet.Cells[iRowInsert, 2, iRowInsert, iColInsertEnd].Style.VerticalAlignment =
-                    ExcelVerticalAlignment.Center;
-                worksheet.Cells[iRowInsert, 2, iRowInsert, iColInsertEnd].Style.HorizontalAlignment =
-                    ExcelHorizontalAlignment.Center;
+                    RevitUtilities.FormattingColFormula(worksheet, iStartRow, worksheet.Dimension.EndRow, iColu);
+                var iRowInsert = worksheet.Dimension.EndRow + 2;
+                var iColInsertEnd = worksheet.Dimension.EndColumn;
+                worksheet.SetCellValue(iRowInsert, 2, Resources.WarningFormula);
+                worksheet.MergeCells(iRowInsert, 2, iRowInsert, iColInsertEnd);
+                worksheet.ApplyStyleToRange(iRowInsert, 2, iRowInsert, iColInsertEnd, s =>
+                {
+                    s.WrapText = true;
+                    s.VerticalAlignment = SpreadsheetVerticalAlignment.Center;
+                    s.HorizontalAlignment = SpreadsheetHorizontalAlignment.Center;
+                });
                 RevitUtilities.FormattingRowWarningFormula(worksheet, iRowInsert, 2, iRowInsert, iColInsertEnd);
                 worksheet.Row(iRowInsert).Height *= 2;
             }
@@ -437,7 +440,7 @@ namespace ExcelExporterImporter.Common
             RevitUtilities.FreezeRow(worksheet, iHeaderRow + 3);
             //=====================================End of the creation of the total line and formatting of the header====================================================
             //Finalize the Excel table
-            worksheet.OutLineApplyStyle = true;
+            worksheet.OutlineApplyStyle = true;
             worksheet.ApplyDefaultProtection();
             RevitUtilities.AutoFitAllCol(worksheet);
             //Hide the add columns in the ListColHidden list
@@ -447,21 +450,12 @@ namespace ExcelExporterImporter.Common
         /// <summary>
         ///     Creation of the footer
         /// </summary>
-        /// <param name="worksheet"></param>
-        /// <param name="rowIndex"></param>
-        /// <param name="groupColumnIndex"></param>
-        /// <param name="groupFirstRow"></param>
-        /// <param name="fieldsList"></param>
-        /// <param name="dt"></param>
-        /// <param name="iLevel"></param>
-        /// <param name="iMaxLevel"></param>
-        /// <param name="dGroupFieldId"></param>
-        private static void AddFooter(ExcelWorksheet worksheet, int rowIndex, int groupColumnIndex, int groupFirstRow,
+        private static void AddFooter(SpreadsheetWorksheet worksheet, int rowIndex, int groupColumnIndex, int groupFirstRow,
             List<ScheduleField> fieldsList, DataTable dt, int iLevel, int iMaxLevel,
             Dictionary<string, int> dGroupFieldId)
         {
             //Validation to insert a subtotal over the previous sub-total
-            if (worksheet.Cells[rowIndex - 1, 1].Value + "" == "")
+            if (worksheet.GetCellValue(rowIndex - 1, 1) + "" == "")
             {
                 var iSubRow = iLevel - 1;
                 rowIndex = rowIndex - iSubRow;
@@ -476,22 +470,22 @@ namespace ExcelExporterImporter.Common
                 var bFieldCount = false;
                 if (field.IsDisplayTypeTotals())
                 {
-                    worksheet.Cells[rowIndex, columnIndex].Formula = string.Format("=SUBTOTAL(9,{0})",
-                        worksheet.Cells[groupFirstRow, columnIndex, rowIndex - 1, columnIndex].Address);
+                    worksheet.SetCellFormula(rowIndex, columnIndex, string.Format("=SUBTOTAL(9,{0})",
+                        SpreadsheetAddress.FormatRange(groupFirstRow, columnIndex, rowIndex - 1, columnIndex)));
                     bFieldCount = true;
                 }
 
                 if (field.FieldType == ScheduleFieldType.Count)
                 {
-                    worksheet.Cells[rowIndex, columnIndex].Formula = string.Format("=SUBTOTAL(9,{0})",
-                        worksheet.Cells[groupFirstRow, columnIndex, rowIndex - 1, columnIndex].Address);
+                    worksheet.SetCellFormula(rowIndex, columnIndex, string.Format("=SUBTOTAL(9,{0})",
+                        SpreadsheetAddress.FormatRange(groupFirstRow, columnIndex, rowIndex - 1, columnIndex)));
                     bFieldCount = true;
                 }
 
                 if (bFieldCount == false)
                     if (dGroupFieldId.ContainsKey(fieldId))
-                        worksheet.Cells[rowIndex, columnIndex].Value = Convert
-                            .ToString(worksheet.Cells[rowIndex - 1, columnIndex].Value + "").Replace("\"", "''");
+                        worksheet.SetCellValue(rowIndex, columnIndex, Convert
+                            .ToString(worksheet.GetCellValue(rowIndex - 1, columnIndex) + "").Replace("\"", "''"));
             }
 
             if (iLevel == 1)

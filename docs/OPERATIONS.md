@@ -89,6 +89,7 @@ What is automated:
 2. `ParametersSettings.xml` 4-tier lookup and machine/user JSON config persistence (`ExcelExporterImporter.Tests`).
 3. Operation result metadata behavior for cancellation and support context display fields (`ExcelExporterImporter.Tests`).
 4. Public CLR interop contract, `InteropContractVersion` (`"1.0"`), manifest generation, and decoupled-only build script contract (`ExcelExporterImporter.Tests/InteropContractTests.cs`).
+5. Zero-dependency OOXML spreadsheet round-trip, worksheet formatting, `ColorLegend`, legacy workbook reading, and conflicting `EPPlus 7.x` coexistence regression tests (`ExcelExporterImporter.Tests/SpreadsheetRegressionTests.cs`).
 
 *(Python UI loader, settings, and `axis-ui.log` tests live alongside the Spectrum-hosted UI in `Pascall-Watson/spectrum`.)*
 

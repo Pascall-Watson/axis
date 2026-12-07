@@ -66,6 +66,7 @@ Automated coverage verifies:
 - Structured log formatting, `PW_AXIS_LOG_DIR` override, and rolling file configuration (`SupportLog`).
 - 4-tier `ParametersSettings.xml` resolution and machine/user JSON configuration persistence (`AxisPaths`, `AxisConfigStore`, `ParametersSettingsResolver`).
 - Public CLR interop surface, DTO signatures, and `InteropContractVersion = "1.0"` via `MetadataLoadContext` reflection (`InteropContractTests`).
+- Zero-dependency OOXML spreadsheet round-trip, formatting, `ColorLegend`, legacy workbook reading, and `EPPlus` coexistence regressions (`SpreadsheetRegressionTests`).
 - `scripts/AxisManifest.ps1` UTF-8 no-BOM `manifest.json` generation and decoupled-only `Build-PyRevitHybrid.ps1` staging defaults.
 
 ## Deployment & Path Standardisation
