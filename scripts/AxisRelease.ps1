@@ -65,6 +65,276 @@ function Resolve-AxisReleaseMetadata {
     }
 }
 
+function Invoke-AxisNativeCommand {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Executable,
+        [string[]]$Arguments = @()
+    )
+
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $rawOutput = & $Executable @Arguments 2>&1
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+
+    $global:LASTEXITCODE = 0
+
+    $stdoutLines = @(
+        $rawOutput |
+            Where-Object { $null -ne $_ -and $_ -isnot [System.Management.Automation.ErrorRecord] } |
+            ForEach-Object { [string]$_ }
+    )
+    $stderrLines = @(
+        $rawOutput |
+            Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } |
+            ForEach-Object {
+                if ($null -ne $_.Exception -and -not [string]::IsNullOrEmpty($_.Exception.Message)) {
+                    $_.Exception.Message
+                }
+                else {
+                    [string]$_
+                }
+            }
+    )
+
+    return [pscustomobject]@{
+        ExitCode = [int]$exitCode
+        Stdout   = ($stdoutLines -join "`n").Trim()
+        Stderr   = ($stderrLines -join "`n").Trim()
+    }
+}
+
+function Assert-AxisReleaseTagTarget {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Tag,
+        [Parameter(Mandatory)]
+        [string]$TargetSha,
+        [string]$RepositoryDirectory = ""
+    )
+
+    $trimmedTag = if ($null -eq $Tag) { "" } else { $Tag.Trim() }
+    $trimmedSha = if ($null -eq $TargetSha) { "" } else { $TargetSha.Trim() }
+    if ([string]::IsNullOrWhiteSpace($trimmedTag)) {
+        throw "Tag must not be empty."
+    }
+    if ([string]::IsNullOrWhiteSpace($trimmedSha)) {
+        throw "TargetSha must not be empty."
+    }
+
+    $gitPrefix = @()
+    if (-not [string]::IsNullOrWhiteSpace($RepositoryDirectory)) {
+        $gitPrefix = @('-C', $RepositoryDirectory)
+    }
+
+    $checkRefResult = Invoke-AxisNativeCommand -Executable 'git' -Arguments ($gitPrefix + @('check-ref-format', "refs/tags/$trimmedTag"))
+    if ($checkRefResult.ExitCode -ne 0) {
+        $details = if ([string]::IsNullOrEmpty($checkRefResult.Stderr)) { $checkRefResult.Stdout } else { $checkRefResult.Stderr }
+        $suffix = if ([string]::IsNullOrEmpty($details)) { "" } else { ": $details" }
+        throw "Invalid git tag reference 'refs/tags/$trimmedTag' (exit code $($checkRefResult.ExitCode))$suffix."
+    }
+
+    $showRefResult = Invoke-AxisNativeCommand -Executable 'git' -Arguments ($gitPrefix + @('show-ref', '--verify', '--quiet', "refs/tags/$trimmedTag"))
+    if ($showRefResult.ExitCode -eq 1 -and [string]::IsNullOrEmpty($showRefResult.Stderr)) {
+        $global:LASTEXITCODE = 0
+        return
+    }
+
+    if ($showRefResult.ExitCode -ne 0) {
+        $details = if ([string]::IsNullOrEmpty($showRefResult.Stderr)) { $showRefResult.Stdout } else { $showRefResult.Stderr }
+        $suffix = if ([string]::IsNullOrEmpty($details)) { "" } else { ": $details" }
+        throw "Failed to inspect git tag 'refs/tags/$trimmedTag' (exit code $($showRefResult.ExitCode))$suffix."
+    }
+
+    $revListResult = Invoke-AxisNativeCommand -Executable 'git' -Arguments ($gitPrefix + @('rev-list', '-n', '1', "refs/tags/$trimmedTag"))
+    if ($revListResult.ExitCode -ne 0 -or [string]::IsNullOrWhiteSpace($revListResult.Stdout)) {
+        $details = if ([string]::IsNullOrEmpty($revListResult.Stderr)) { $revListResult.Stdout } else { $revListResult.Stderr }
+        $suffix = if ([string]::IsNullOrEmpty($details)) { "" } else { ": $details" }
+        throw "Failed to resolve commit for git tag 'refs/tags/$trimmedTag' (exit code $($revListResult.ExitCode))$suffix."
+    }
+
+    $tagCommit = $revListResult.Stdout.Trim()
+    if (-not [string]::Equals($tagCommit, $trimmedSha, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Tag '$trimmedTag' already points to commit $tagCommit, which differs from target commit $trimmedSha. Refusing to overwrite release assets with a different commit."
+    }
+
+    $global:LASTEXITCODE = 0
+}
+
+function Publish-AxisGitHubRelease {
+    param(
+        [Parameter(Mandatory)]
+        [string]$Tag,
+        [Parameter(Mandatory)]
+        [string]$ReleaseVersion,
+        [Parameter(Mandatory)]
+        [string]$MsiPath,
+        [Parameter(Mandatory)]
+        [string]$ChecksumsPath,
+        [Parameter(Mandatory)]
+        [bool]$IsPrerelease,
+        [Parameter(Mandatory)]
+        [bool]$IsDraft,
+        [Parameter(Mandatory)]
+        [string]$EventName,
+        [string]$TargetSha = "",
+        [string]$GhExecutable = "gh"
+    )
+
+    foreach ($asset in @($MsiPath, $ChecksumsPath)) {
+        if (-not (Test-Path -LiteralPath $asset -PathType Leaf)) {
+            throw "Release asset not found at '$asset'."
+        }
+    }
+
+    $draftValue = $IsDraft.ToString().ToLowerInvariant()
+    $prereleaseValue = $IsPrerelease.ToString().ToLowerInvariant()
+    $defaultTitle = "Axis $ReleaseVersion"
+
+    $viewResult = Invoke-AxisNativeCommand -Executable $GhExecutable -Arguments @(
+        'release', 'view', $Tag,
+        '--json', 'isDraft,isPrerelease,name,targetCommitish,url'
+    )
+
+    if ($viewResult.ExitCode -eq 0) {
+        try {
+            $existing = $viewResult.Stdout | ConvertFrom-Json
+        }
+        catch {
+            throw "Failed to parse existing GitHub Release metadata for '$Tag': $($_.Exception.Message)"
+        }
+
+        $existingIsDraft = [bool]$existing.isDraft
+        $existingIsPrerelease = [bool]$existing.isPrerelease
+        $existingName = [string]$existing.name
+
+        if ((-not $existingIsDraft) -and $IsDraft) {
+            throw "Release '$Tag' is already published; refusing to overwrite its public assets when draft=true was requested. Use a new tag to stage a draft release, or dispatch with draft=false to update the published release."
+        }
+
+        if ($existingIsDraft) {
+            Write-Host "Draft release '$Tag' already exists; uploading refreshed assets and applying state (draft=$draftValue, prerelease=$prereleaseValue)."
+            $uploadResult = Invoke-AxisNativeCommand -Executable $GhExecutable -Arguments @(
+                'release', 'upload', $Tag, $MsiPath, $ChecksumsPath, '--clobber'
+            )
+            if ($uploadResult.ExitCode -ne 0) {
+                $details = if ([string]::IsNullOrEmpty($uploadResult.Stderr)) { $uploadResult.Stdout } else { $uploadResult.Stderr }
+                throw "Failed to upload assets to draft release '$Tag' (exit code $($uploadResult.ExitCode)): $details"
+            }
+
+            $editArgs = @(
+                'release', 'edit', $Tag,
+                "--draft=$draftValue",
+                "--prerelease=$prereleaseValue"
+            )
+            if ([string]::IsNullOrWhiteSpace($existingName)) {
+                $editArgs += "--title=$defaultTitle"
+            }
+            if ($EventName -eq 'workflow_dispatch' -and -not [string]::IsNullOrWhiteSpace($TargetSha)) {
+                $editArgs += "--target=$($TargetSha.Trim())"
+            }
+
+            $editResult = Invoke-AxisNativeCommand -Executable $GhExecutable -Arguments $editArgs
+            if ($editResult.ExitCode -ne 0) {
+                $details = if ([string]::IsNullOrEmpty($editResult.Stderr)) { $editResult.Stdout } else { $editResult.Stderr }
+                throw "Failed to update draft release '$Tag' state (exit code $($editResult.ExitCode)): $details"
+            }
+        }
+        else {
+            $needsTitleFill = [string]::IsNullOrWhiteSpace($existingName)
+
+            if ($IsPrerelease -and (-not $existingIsPrerelease)) {
+                Write-Host "Marking existing published release '$Tag' as pre-release before refreshing assets."
+                $preEditArgs = @('release', 'edit', $Tag, '--prerelease=true')
+                if ($needsTitleFill) {
+                    $preEditArgs += "--title=$defaultTitle"
+                }
+                $preEditResult = Invoke-AxisNativeCommand -Executable $GhExecutable -Arguments $preEditArgs
+                if ($preEditResult.ExitCode -ne 0) {
+                    $details = if ([string]::IsNullOrEmpty($preEditResult.Stderr)) { $preEditResult.Stdout } else { $preEditResult.Stderr }
+                    throw "Failed to mark release '$Tag' as pre-release (exit code $($preEditResult.ExitCode)): $details"
+                }
+            }
+
+            Write-Host "Published release '$Tag' already exists; uploading refreshed assets."
+            $uploadResult = Invoke-AxisNativeCommand -Executable $GhExecutable -Arguments @(
+                'release', 'upload', $Tag, $MsiPath, $ChecksumsPath, '--clobber'
+            )
+            if ($uploadResult.ExitCode -ne 0) {
+                $details = if ([string]::IsNullOrEmpty($uploadResult.Stderr)) { $uploadResult.Stdout } else { $uploadResult.Stderr }
+                throw "Failed to upload assets to release '$Tag' (exit code $($uploadResult.ExitCode)): $details"
+            }
+
+            if (((-not $IsPrerelease) -and $existingIsPrerelease) -or ($needsTitleFill -and -not ($IsPrerelease -and (-not $existingIsPrerelease)))) {
+                $postEditArgs = @('release', 'edit', $Tag, "--prerelease=$prereleaseValue")
+                if ($needsTitleFill) {
+                    $postEditArgs += "--title=$defaultTitle"
+                }
+                $postEditResult = Invoke-AxisNativeCommand -Executable $GhExecutable -Arguments $postEditArgs
+                if ($postEditResult.ExitCode -ne 0) {
+                    $details = if ([string]::IsNullOrEmpty($postEditResult.Stderr)) { $postEditResult.Stdout } else { $postEditResult.Stderr }
+                    throw "Failed to update release '$Tag' metadata (exit code $($postEditResult.ExitCode)): $details"
+                }
+            }
+        }
+    }
+    else {
+        $combinedViewError = ("$($viewResult.Stderr)`n$($viewResult.Stdout)").Trim()
+        if ($combinedViewError -notmatch '(?i)release not found') {
+            throw "Failed to query GitHub Release '$Tag' (exit code $($viewResult.ExitCode)): $combinedViewError"
+        }
+
+        $createArgs = @(
+            'release', 'create', $Tag,
+            $MsiPath, $ChecksumsPath,
+            '--title', $defaultTitle,
+            '--generate-notes'
+        )
+        if ($IsPrerelease) {
+            $createArgs += '--prerelease'
+        }
+        if ($IsDraft) {
+            $createArgs += '--draft'
+        }
+        if ($EventName -eq 'workflow_dispatch' -and -not [string]::IsNullOrWhiteSpace($TargetSha)) {
+            $createArgs += @('--target', $TargetSha.Trim())
+        }
+
+        $createResult = Invoke-AxisNativeCommand -Executable $GhExecutable -Arguments $createArgs
+        if ($createResult.ExitCode -ne 0) {
+            $details = if ([string]::IsNullOrEmpty($createResult.Stderr)) { $createResult.Stdout } else { $createResult.Stderr }
+            throw "Failed to create GitHub Release '$Tag' (exit code $($createResult.ExitCode)): $details"
+        }
+    }
+
+    $finalResult = Invoke-AxisNativeCommand -Executable $GhExecutable -Arguments @(
+        'release', 'view', $Tag,
+        '--json', 'isDraft,isPrerelease,url'
+    )
+    if ($finalResult.ExitCode -ne 0) {
+        $details = if ([string]::IsNullOrEmpty($finalResult.Stderr)) { $finalResult.Stdout } else { $finalResult.Stderr }
+        throw "Failed to verify published GitHub Release '$Tag' (exit code $($finalResult.ExitCode)): $details"
+    }
+
+    $finalRelease = $finalResult.Stdout | ConvertFrom-Json
+    if ([bool]$finalRelease.isDraft -ne $IsDraft -or [bool]$finalRelease.isPrerelease -ne $IsPrerelease) {
+        throw "GitHub Release '$Tag' state mismatch after publish: expected (draft=$IsDraft, prerelease=$IsPrerelease), got (draft=$($finalRelease.isDraft), prerelease=$($finalRelease.isPrerelease))."
+    }
+
+    $global:LASTEXITCODE = 0
+    return [pscustomobject]@{
+        Tag          = $Tag
+        Url          = ([string]$finalRelease.url).Trim()
+        IsDraft      = [bool]$finalRelease.isDraft
+        IsPrerelease = [bool]$finalRelease.isPrerelease
+    }
+}
+
 function Get-FileSha256Hex {
     param(
         [Parameter(Mandatory)]

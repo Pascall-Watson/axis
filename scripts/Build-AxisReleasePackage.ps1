@@ -77,13 +77,19 @@ if (-not (Test-Path -LiteralPath $builtMsiPath -PathType Leaf)) {
     throw "Expected WiX MSI output was not found at '$builtMsiPath'."
 }
 
-if (Test-Path -LiteralPath $OutputDirectory) {
-    Remove-Item -LiteralPath $OutputDirectory -Recurse -Force
+if (Test-Path -LiteralPath $OutputDirectory -PathType Leaf) {
+    throw "OutputDirectory '$OutputDirectory' points to an existing file, not a directory."
 }
-New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+if (-not (Test-Path -LiteralPath $OutputDirectory -PathType Container)) {
+    New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
+}
 
 $packagedMsiPath = Join-Path $OutputDirectory "Axis.msi"
-Copy-Item -LiteralPath $builtMsiPath -Destination $packagedMsiPath -Force
+$resolvedBuiltMsiPath = [System.IO.Path]::GetFullPath($builtMsiPath)
+$resolvedPackagedMsiPath = [System.IO.Path]::GetFullPath($packagedMsiPath)
+if (-not [string]::Equals($resolvedBuiltMsiPath, $resolvedPackagedMsiPath, [System.StringComparison]::OrdinalIgnoreCase)) {
+    Copy-Item -LiteralPath $builtMsiPath -Destination $packagedMsiPath -Force
+}
 
 $sumsPath = Write-Sha256Sums -OutputDirectory $OutputDirectory -AssetPaths @($packagedMsiPath)
 

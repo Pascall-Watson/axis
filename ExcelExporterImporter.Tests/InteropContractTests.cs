@@ -501,6 +501,368 @@ namespace ExcelExporterImporter.Tests
         }
 
         [Fact]
+        public void ReleaseTagTargetGuard_ClearsMissingTagExitCodeAndPreservesMismatchAndGitErrors()
+        {
+            var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
+            var releaseHelpersPath = Path.Combine(repoRoot, "scripts", "AxisRelease.ps1");
+            var tempRoot = Path.Combine(Path.GetTempPath(), $"axis_tag_guard_{Guid.NewGuid():N}");
+            var gitDir = Path.Combine(tempRoot, "repo");
+            var nonGitDir = Path.Combine(tempRoot, "not-a-repo");
+            Directory.CreateDirectory(gitDir);
+            Directory.CreateDirectory(nonGitDir);
+
+            try
+            {
+                var psCommand =
+                    "$ErrorActionPreference = 'Stop'; " +
+                    ". $env:AXIS_TEST_RELEASE_HELPERS; " +
+                    "& git -C $env:AXIS_TEST_GIT_DIR init -q; " +
+                    "& git -C $env:AXIS_TEST_GIT_DIR config user.email 'ci@example.com'; " +
+                    "& git -C $env:AXIS_TEST_GIT_DIR config user.name 'CI'; " +
+                    "[System.IO.File]::WriteAllText((Join-Path $env:AXIS_TEST_GIT_DIR 'a.txt'), 'v1'); " +
+                    "& git -C $env:AXIS_TEST_GIT_DIR add a.txt; " +
+                    "& git -C $env:AXIS_TEST_GIT_DIR commit -q -m 'first'; " +
+                    "$sha1 = (& git -C $env:AXIS_TEST_GIT_DIR rev-parse HEAD).Trim(); " +
+                    "& git -C $env:AXIS_TEST_GIT_DIR tag -a '1.0.0.0' -m 'Release 1.0.0.0'; " +
+                    "[System.IO.File]::WriteAllText((Join-Path $env:AXIS_TEST_GIT_DIR 'a.txt'), 'v2'); " +
+                    "& git -C $env:AXIS_TEST_GIT_DIR commit -q -am 'second'; " +
+                    "$sha2 = (& git -C $env:AXIS_TEST_GIT_DIR rev-parse HEAD).Trim(); " +
+                    "Assert-AxisReleaseTagTarget -Tag '2.0.0.0' -TargetSha $sha2 -RepositoryDirectory $env:AXIS_TEST_GIT_DIR; " +
+                    "$missingTagExitCode = $LASTEXITCODE; " +
+                    "Assert-AxisReleaseTagTarget -Tag '1.0.0.0' -TargetSha $sha1 -RepositoryDirectory $env:AXIS_TEST_GIT_DIR; " +
+                    "$matchingTagExitCode = $LASTEXITCODE; " +
+                    "$mismatchRejected = $false; " +
+                    "try { Assert-AxisReleaseTagTarget -Tag '1.0.0.0' -TargetSha $sha2 -RepositoryDirectory $env:AXIS_TEST_GIT_DIR } catch { $mismatchRejected = $true }; " +
+                    "$nonGitRejected = $false; " +
+                    "try { Assert-AxisReleaseTagTarget -Tag '2.0.0.0' -TargetSha $sha2 -RepositoryDirectory $env:AXIS_TEST_NONGIT_DIR } catch { $nonGitRejected = $true }; " +
+                    "@{ missingTagExitCode = $missingTagExitCode; matchingTagExitCode = $matchingTagExitCode; mismatchRejected = $mismatchRejected; nonGitRejected = $nonGitRejected } | ConvertTo-Json -Compress";
+
+                var (exitCode, stdout, stderr) = RunPowerShellCommand(
+                    psCommand,
+                    new Dictionary<string, string>
+                    {
+                        ["AXIS_TEST_RELEASE_HELPERS"] = releaseHelpersPath,
+                        ["AXIS_TEST_GIT_DIR"] = gitDir,
+                        ["AXIS_TEST_NONGIT_DIR"] = nonGitDir,
+                    });
+
+                Assert.True(exitCode == 0, $"Tag guard test failed (exit {exitCode}). stdout: {stdout} stderr: {stderr}");
+
+                using var doc = JsonDocument.Parse(stdout.Trim());
+                Assert.Equal(0, doc.RootElement.GetProperty("missingTagExitCode").GetInt32());
+                Assert.Equal(0, doc.RootElement.GetProperty("matchingTagExitCode").GetInt32());
+                Assert.True(doc.RootElement.GetProperty("mismatchRejected").GetBoolean());
+                Assert.True(doc.RootElement.GetProperty("nonGitRejected").GetBoolean());
+            }
+            finally
+            {
+                DeleteDirectoryForce(tempRoot);
+            }
+        }
+
+        [Fact]
+        public void PublishGitHubRelease_EnforcesExistingReleaseStateBeforeUploading()
+        {
+                var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
+                var releaseHelpersPath = Path.Combine(repoRoot, "scripts", "AxisRelease.ps1");
+                var tempDir = Path.Combine(Path.GetTempPath(), $"axis_gh_publish_{Guid.NewGuid():N}");
+                Directory.CreateDirectory(tempDir);
+
+                var msiPath = Path.Combine(tempDir, "Axis.msi");
+                var sumsPath = Path.Combine(tempDir, "SHA256SUMS.txt");
+                var statePath = Path.Combine(tempDir, "gh-state.json");
+                var logPath = Path.Combine(tempDir, "gh-calls.log");
+                var fakeGhPs1Path = Path.Combine(tempDir, "fake-gh.ps1");
+                var fakeGhCmdPath = Path.Combine(tempDir, "fake-gh.cmd");
+
+                File.WriteAllBytes(msiPath, new byte[] { 0xD0, 0xCF, 0x11, 0xE0 });
+                File.WriteAllText(sumsPath, "0000000000000000000000000000000000000000000000000000000000000000  Axis.msi\n");
+                File.WriteAllText(fakeGhCmdPath, "@echo off\r\npowershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"%~dp0fake-gh.ps1\" %*\r\nexit /b %ERRORLEVEL%\r\n");
+
+                var fakeGhScript = @"
+$stateFile = $env:AXIS_FAKE_GH_STATE
+$logFile = $env:AXIS_FAKE_GH_LOG
+[System.IO.File]::AppendAllText($logFile, ($args -join ' ') + ""`n"")
+$state = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+$sub = $args[1]
+if ($sub -eq 'view') {
+    if ($state.viewError) {
+        [Console]::Error.WriteLine([string]$state.viewError)
+        exit 1
+    }
+    if (-not $state.exists) {
+        [Console]::Error.WriteLine('release not found')
+        exit 1
+    }
+    @{
+        isDraft = [bool]$state.isDraft
+        isPrerelease = [bool]$state.isPrerelease
+        name = [string]$state.name
+        targetCommitish = [string]$state.targetCommitish
+        url = ""https://github.com/Pascall-Watson/axis/releases/tag/$($args[2])""
+    } | ConvertTo-Json -Compress
+    exit 0
+}
+if ($sub -eq 'create') {
+    $state.exists = $true
+    $state.isDraft = ($args -contains '--draft')
+    $state.isPrerelease = ($args -contains '--prerelease')
+    $state.name = 'Axis'
+    $state.uploads = [int]$state.uploads + 1
+    $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $stateFile
+    exit 0
+}
+if ($sub -eq 'upload') {
+    $state.uploads = [int]$state.uploads + 1
+    $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $stateFile
+    exit 0
+}
+if ($sub -eq 'edit') {
+    foreach ($a in $args) {
+        if ($a -eq '--draft=true') { $state.isDraft = $true }
+        elseif ($a -eq '--draft=false') { $state.isDraft = $false }
+        elseif ($a -eq '--prerelease=true') { $state.isPrerelease = $true }
+        elseif ($a -eq '--prerelease=false') { $state.isPrerelease = $false }
+    }
+    $state | ConvertTo-Json -Compress | Set-Content -LiteralPath $stateFile
+    exit 0
+}
+exit 2
+";
+                File.WriteAllText(fakeGhPs1Path, fakeGhScript);
+
+                try
+                {
+                    var psCommand =
+                        "$ErrorActionPreference = 'Stop'; " +
+                        ". $env:AXIS_TEST_RELEASE_HELPERS; " +
+                        // 1) Create new draft release via workflow_dispatch
+                        "@{ exists = $false; isDraft = $false; isPrerelease = $false; name = ''; targetCommitish = 'main'; uploads = 0; viewError = '' } | ConvertTo-Json -Compress | Set-Content -LiteralPath $env:AXIS_FAKE_GH_STATE; " +
+                        "[System.IO.File]::WriteAllText($env:AXIS_FAKE_GH_LOG, ''); " +
+                        "$r1 = Publish-AxisGitHubRelease -Tag '1.0.0.0' -ReleaseVersion '1.0.0.0' -MsiPath $env:AXIS_TEST_MSI -ChecksumsPath $env:AXIS_TEST_SUMS -IsPrerelease $false -IsDraft $true -EventName 'workflow_dispatch' -TargetSha 'deadbeef' -GhExecutable $env:AXIS_FAKE_GH; " +
+                        // 2) Publish that existing draft via workflow_dispatch with draft=false (must upload BEFORE edit --draft=false)
+                        "[System.IO.File]::WriteAllText($env:AXIS_FAKE_GH_LOG, ''); " +
+                        "$r2 = Publish-AxisGitHubRelease -Tag '1.0.0.0' -ReleaseVersion '1.0.0.0' -MsiPath $env:AXIS_TEST_MSI -ChecksumsPath $env:AXIS_TEST_SUMS -IsPrerelease $false -IsDraft $false -EventName 'workflow_dispatch' -TargetSha 'deadbeef' -GhExecutable $env:AXIS_FAKE_GH; " +
+                        "$draftPublishLog = @(Get-Content -LiteralPath $env:AXIS_FAKE_GH_LOG | ForEach-Object { $_.ToString() }); " +
+                        // 3) Attempt draft=true against the now-published release -> must fail BEFORE uploading
+                        "$stateBefore = Get-Content -LiteralPath $env:AXIS_FAKE_GH_STATE -Raw | ConvertFrom-Json; " +
+                        "$uploadsBeforeReject = [int]$stateBefore.uploads; " +
+                        "$draftOnPublishedRejected = $false; " +
+                        "try { $null = Publish-AxisGitHubRelease -Tag '1.0.0.0' -ReleaseVersion '1.0.0.0' -MsiPath $env:AXIS_TEST_MSI -ChecksumsPath $env:AXIS_TEST_SUMS -IsPrerelease $false -IsDraft $true -EventName 'workflow_dispatch' -TargetSha 'deadbeef' -GhExecutable $env:AXIS_FAKE_GH } catch { $draftOnPublishedRejected = $true }; " +
+                        "$stateAfterReject = Get-Content -LiteralPath $env:AXIS_FAKE_GH_STATE -Raw | ConvertFrom-Json; " +
+                        "$uploadsAfterReject = [int]$stateAfterReject.uploads; " +
+                        // 4) Update published release to prerelease=true, then promote back to prerelease=false
+                        "$r4a = Publish-AxisGitHubRelease -Tag '1.0.0.0' -ReleaseVersion '1.0.0.0' -MsiPath $env:AXIS_TEST_MSI -ChecksumsPath $env:AXIS_TEST_SUMS -IsPrerelease $true -IsDraft $false -EventName 'workflow_dispatch' -TargetSha 'deadbeef' -GhExecutable $env:AXIS_FAKE_GH; " +
+                        "$r4b = Publish-AxisGitHubRelease -Tag '1.0.0.0' -ReleaseVersion '1.0.0.0' -MsiPath $env:AXIS_TEST_MSI -ChecksumsPath $env:AXIS_TEST_SUMS -IsPrerelease $false -IsDraft $false -EventName 'workflow_dispatch' -TargetSha 'deadbeef' -GhExecutable $env:AXIS_FAKE_GH; " +
+                        // 5) Genuine API failure on view must fail rather than calling create
+                        "@{ exists = $false; isDraft = $false; isPrerelease = $false; name = ''; targetCommitish = 'main'; uploads = 0; viewError = 'HTTP 502: Bad Gateway' } | ConvertTo-Json -Compress | Set-Content -LiteralPath $env:AXIS_FAKE_GH_STATE; " +
+                        "$apiErrorRejected = $false; " +
+                        "try { $null = Publish-AxisGitHubRelease -Tag '1.0.0.0' -ReleaseVersion '1.0.0.0' -MsiPath $env:AXIS_TEST_MSI -ChecksumsPath $env:AXIS_TEST_SUMS -IsPrerelease $false -IsDraft $false -EventName 'push' -GhExecutable $env:AXIS_FAKE_GH } catch { $apiErrorRejected = $true }; " +
+                        "$stateAfterApiError = Get-Content -LiteralPath $env:AXIS_FAKE_GH_STATE -Raw | ConvertFrom-Json; " +
+                        "@{ " +
+                        "  r1Draft = $r1.IsDraft; " +
+                        "  r2Draft = $r2.IsDraft; " +
+                        "  draftPublishLog = $draftPublishLog; " +
+                        "  draftOnPublishedRejected = $draftOnPublishedRejected; " +
+                        "  uploadsUnchangedOnReject = ($uploadsBeforeReject -eq $uploadsAfterReject); " +
+                        "  r4aPrerelease = $r4a.IsPrerelease; " +
+                        "  r4bPrerelease = $r4b.IsPrerelease; " +
+                        "  apiErrorRejected = $apiErrorRejected; " +
+                        "  apiErrorUploads = [int]$stateAfterApiError.uploads; " +
+                        "  finalExitCode = $LASTEXITCODE " +
+                        "} | ConvertTo-Json -Depth 4 -Compress";
+
+                    var (exitCode, stdout, stderr) = RunPowerShellCommand(
+                        psCommand,
+                        new Dictionary<string, string>
+                        {
+                            ["AXIS_TEST_RELEASE_HELPERS"] = releaseHelpersPath,
+                            ["AXIS_TEST_MSI"] = msiPath,
+                            ["AXIS_TEST_SUMS"] = sumsPath,
+                            ["AXIS_FAKE_GH"] = fakeGhCmdPath,
+                            ["AXIS_FAKE_GH_STATE"] = statePath,
+                            ["AXIS_FAKE_GH_LOG"] = logPath,
+                        });
+
+                    Assert.True(exitCode == 0, $"Publish-AxisGitHubRelease test failed (exit {exitCode}). stdout: {stdout} stderr: {stderr}");
+
+                    var publishJsonLine = stdout
+                        .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Last()
+                        .Trim();
+                    using var doc = JsonDocument.Parse(publishJsonLine);
+                    Assert.True(doc.RootElement.GetProperty("r1Draft").GetBoolean());
+                    Assert.False(doc.RootElement.GetProperty("r2Draft").GetBoolean());
+                    Assert.True(doc.RootElement.GetProperty("draftOnPublishedRejected").GetBoolean());
+                    Assert.True(doc.RootElement.GetProperty("uploadsUnchangedOnReject").GetBoolean());
+                    Assert.True(doc.RootElement.GetProperty("r4aPrerelease").GetBoolean());
+                    Assert.False(doc.RootElement.GetProperty("r4bPrerelease").GetBoolean());
+                    Assert.True(doc.RootElement.GetProperty("apiErrorRejected").GetBoolean());
+                    Assert.Equal(0, doc.RootElement.GetProperty("apiErrorUploads").GetInt32());
+                    Assert.Equal(0, doc.RootElement.GetProperty("finalExitCode").GetInt32());
+
+                    var publishLog = doc.RootElement.GetProperty("draftPublishLog")
+                        .EnumerateArray()
+                        .Select(e => e.GetString())
+                        .ToArray();
+                    var uploadIndex = Array.FindIndex(publishLog, line => line.StartsWith("release upload ", StringComparison.Ordinal));
+                    var editIndex = Array.FindIndex(publishLog, line => line.StartsWith("release edit ", StringComparison.Ordinal) && line.Contains("--draft=false", StringComparison.Ordinal));
+                    Assert.True(uploadIndex >= 0 && editIndex > uploadIndex, $"Expected 'release upload' before 'release edit --draft=false', got: {string.Join(" | ", publishLog)}");
+                }
+                finally
+                {
+                    if (Directory.Exists(tempDir))
+                    {
+                        Directory.Delete(tempDir, recursive: true);
+                    }
+                }
+        }
+
+        [Fact]
+        public void BuildAxisReleasePackage_PreservesOutputDirectoryAndUnrelatedFiles()
+        {
+                var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
+                var packageScriptPath = Path.Combine(repoRoot, "scripts", "Build-AxisReleasePackage.ps1");
+                var manifestHelpersPath = Path.Combine(repoRoot, "scripts", "AxisManifest.ps1");
+                var releaseHelpersPath = Path.Combine(repoRoot, "scripts", "AxisRelease.ps1");
+                var defaultsXmlSource = Path.Combine(repoRoot, "Defaults", "ParametersSettings.xml");
+                var interopSource = Path.Combine(repoRoot, "ExcelExporterImporter", "Interop", "ExcelExporterImporterInterop.cs");
+
+                var scriptContent = File.ReadAllText(packageScriptPath);
+                Assert.DoesNotContain("Remove-Item -LiteralPath $OutputDirectory", scriptContent, StringComparison.OrdinalIgnoreCase);
+
+                var tempRepo = Path.Combine(Path.GetTempPath(), $"axis_pkg_preserve_{Guid.NewGuid():N}");
+                var scriptsDir = Path.Combine(tempRepo, "scripts");
+                var defaultsDir = Path.Combine(tempRepo, "Defaults");
+                var interopDir = Path.Combine(tempRepo, "ExcelExporterImporter", "Interop");
+                var msiOutDir = Path.Combine(tempRepo, "installer", "AxisMsi", "bin", "x64", "Release");
+                Directory.CreateDirectory(scriptsDir);
+                Directory.CreateDirectory(defaultsDir);
+                Directory.CreateDirectory(interopDir);
+                Directory.CreateDirectory(msiOutDir);
+
+                File.Copy(packageScriptPath, Path.Combine(scriptsDir, "Build-AxisReleasePackage.ps1"));
+                File.Copy(manifestHelpersPath, Path.Combine(scriptsDir, "AxisManifest.ps1"));
+                File.Copy(releaseHelpersPath, Path.Combine(scriptsDir, "AxisRelease.ps1"));
+                File.Copy(defaultsXmlSource, Path.Combine(defaultsDir, "ParametersSettings.xml"));
+                File.Copy(interopSource, Path.Combine(interopDir, "ExcelExporterImporterInterop.cs"));
+
+                var stubBuildHybrid = @"
+param(
+    [string]$Configuration = 'Release',
+    [string[]]$RevitVersions = @('2024', '2025', '2026', '2027'),
+    [string]$DecoupledOutputRoot = '',
+    [string]$Version = '1.0.0.0',
+    [string]$BuildId = 'test-build',
+    [switch]$BuildMsi
+)
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'AxisManifest.ps1')
+New-Item -ItemType Directory -Path (Join-Path $DecoupledOutputRoot 'Defaults') -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $repoRoot 'Defaults\ParametersSettings.xml') -Destination (Join-Path $DecoupledOutputRoot 'Defaults\ParametersSettings.xml') -Force
+foreach ($yr in $RevitVersions) {
+    $binDir = Join-Path $DecoupledOutputRoot ""Bin\Revit$yr""
+    New-Item -ItemType Directory -Path $binDir -Force | Out-Null
+    [System.IO.File]::WriteAllBytes((Join-Path $binDir ""ExcelExporterImporter.$yr.dll""), [byte[]]@(0x4D, 0x5A))
+}
+$contractVer = Get-InteropContractVersion -InteropSourcePath (Join-Path $repoRoot 'ExcelExporterImporter\Interop\ExcelExporterImporterInterop.cs')
+$null = Write-ManifestJson -RootDir $DecoupledOutputRoot -ManifestVersion $Version -ManifestBuildId $BuildId -ManifestInteropContractVersion $contractVer -ManifestInstallPath 'C:\Program Files\Pascall-Watson\Axis' -SupportedVersions $RevitVersions
+$msiPath = [System.IO.Path]::GetFullPath((Join-Path $repoRoot ""installer\AxisMsi\bin\x64\$Configuration\Axis.msi""))
+if (Test-Path -LiteralPath $msiPath) { Remove-Item -LiteralPath $msiPath -Force }
+$installer = New-Object -ComObject WindowsInstaller.Installer
+$db = $installer.GetType().InvokeMember('OpenDatabase', 'InvokeMethod', $null, $installer, [object[]]@([string]$msiPath, [int]3))
+foreach ($sql in @(
+    'CREATE TABLE `Property` (`Property` CHAR(72) NOT NULL, `Value` CHAR(0) NOT NULL PRIMARY KEY `Property`)',
+    'CREATE TABLE `Registry` (`Registry` CHAR(72) NOT NULL, `Root` SHORT NOT NULL, `Key` CHAR(255) NOT NULL, `Name` CHAR(255), `Value` CHAR(255), `Component_` CHAR(72) NOT NULL PRIMARY KEY `Registry`)',
+    'CREATE TABLE `File` (`File` CHAR(72) NOT NULL, `FileName` CHAR(255) NOT NULL PRIMARY KEY `File`)',
+    ('INSERT INTO `Property` (`Property`, `Value`) VALUES (''ProductName'', ''Pascall-Watson Axis'')'),
+    ('INSERT INTO `Property` (`Property`, `Value`) VALUES (''Manufacturer'', ''Pascall-Watson'')'),
+    ('INSERT INTO `Property` (`Property`, `Value`) VALUES (''ProductVersion'', ''{0}'')' -f $Version),
+    ('INSERT INTO `Property` (`Property`, `Value`) VALUES (''UpgradeCode'', ''{284B4361-8575-4B9A-BCE4-F29B0B89A8CA}'')' ),
+    ('INSERT INTO `Property` (`Property`, `Value`) VALUES (''ALLUSERS'', ''1'')'),
+    ('INSERT INTO `Registry` (`Registry`, `Root`, `Key`, `Name`, `Value`, `Component_`) VALUES (''R1'', 2, ''SOFTWARE\Pascall-Watson\Axis'', ''InstallPath'', ''[AxisInstallDir]'', ''C1'')'),
+    ('INSERT INTO `Registry` (`Registry`, `Root`, `Key`, `Name`, `Value`, `Component_`) VALUES (''R2'', 2, ''SOFTWARE\Pascall-Watson\Axis'', ''Version'', ''{0}'', ''C1'')' -f $Version),
+    ('INSERT INTO `Registry` (`Registry`, `Root`, `Key`, `Name`, `Value`, `Component_`) VALUES (''R3'', 2, ''SOFTWARE\Pascall-Watson\Axis'', ''BuildId'', ''{0}'', ''C1'')' -f $BuildId),
+    ('INSERT INTO `File` (`File`, `FileName`) VALUES (''F1'', ''manifest.json'')'),
+    ('INSERT INTO `File` (`File`, `FileName`) VALUES (''F2'', ''PRMS.XML|ParametersSettings.xml'')'),
+    ('INSERT INTO `File` (`File`, `FileName`) VALUES (''F3'', ''EEI24.DLL|ExcelExporterImporter.2024.dll'')'),
+    ('INSERT INTO `File` (`File`, `FileName`) VALUES (''F4'', ''EEI25.DLL|ExcelExporterImporter.2025.dll'')'),
+    ('INSERT INTO `File` (`File`, `FileName`) VALUES (''F5'', ''EEI26.DLL|ExcelExporterImporter.2026.dll'')'),
+    ('INSERT INTO `File` (`File`, `FileName`) VALUES (''F6'', ''EEI27.DLL|ExcelExporterImporter.2027.dll'')')
+)) {
+    $v = $db.GetType().InvokeMember('OpenView', 'InvokeMethod', $null, $db, @($sql))
+    $null = $v.GetType().InvokeMember('Execute', 'InvokeMethod', $null, $v, $null)
+    $null = $v.GetType().InvokeMember('Close', 'InvokeMethod', $null, $v, $null)
+    [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($v)
+}
+$null = $db.GetType().InvokeMember('Commit', 'InvokeMethod', $null, $db, $null)
+[void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($db)
+[void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($installer)
+";
+                File.WriteAllText(Path.Combine(scriptsDir, "Build-PyRevitHybrid.ps1"), stubBuildHybrid);
+
+                var sentinelFile = Path.Combine(tempRepo, "unrelated-sentinel.txt");
+                File.WriteAllText(sentinelFile, "do-not-delete");
+
+                try
+                {
+                    // Run with -OutputDirectory pointing directly at the repo root ($tempRepo) AND at the MSI bin directory itself.
+                    var psCommand =
+                        "$ErrorActionPreference = 'Stop'; " +
+                        "& (Join-Path $env:AXIS_TEST_TEMP_REPO 'scripts\\Build-AxisReleasePackage.ps1') -Tag '1.2.0.0' -Configuration Release -BuildId 'gha-777' -OutputDirectory $env:AXIS_TEST_TEMP_REPO; " +
+                        "& (Join-Path $env:AXIS_TEST_TEMP_REPO 'scripts\\Build-AxisReleasePackage.ps1') -Tag '1.2.0.0' -Configuration Release -BuildId 'gha-777' -OutputDirectory $env:AXIS_TEST_MSI_BIN_DIR; " +
+                        "@{ " +
+                        "  sentinelPreserved = (Test-Path -LiteralPath $env:AXIS_TEST_SENTINEL -PathType Leaf); " +
+                        "  rootMsiExists = (Test-Path -LiteralPath (Join-Path $env:AXIS_TEST_TEMP_REPO 'Axis.msi') -PathType Leaf); " +
+                        "  rootSumsExists = (Test-Path -LiteralPath (Join-Path $env:AXIS_TEST_TEMP_REPO 'SHA256SUMS.txt') -PathType Leaf); " +
+                        "  binSumsExists = (Test-Path -LiteralPath (Join-Path $env:AXIS_TEST_MSI_BIN_DIR 'SHA256SUMS.txt') -PathType Leaf) " +
+                        "} | ConvertTo-Json -Compress";
+
+                    var (exitCode, stdout, stderr) = RunPowerShellCommand(
+                        psCommand,
+                        new Dictionary<string, string>
+                        {
+                            ["AXIS_TEST_TEMP_REPO"] = tempRepo,
+                            ["AXIS_TEST_MSI_BIN_DIR"] = msiOutDir,
+                            ["AXIS_TEST_SENTINEL"] = sentinelFile,
+                        });
+
+                    Assert.True(exitCode == 0, $"Output directory preservation test failed (exit {exitCode}). stdout: {stdout} stderr: {stderr}");
+
+                    var preserveJsonLine = stdout
+                        .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                        .Last()
+                        .Trim();
+                    using var doc = JsonDocument.Parse(preserveJsonLine);
+                    Assert.True(doc.RootElement.GetProperty("sentinelPreserved").GetBoolean());
+                    Assert.True(doc.RootElement.GetProperty("rootMsiExists").GetBoolean());
+                    Assert.True(doc.RootElement.GetProperty("rootSumsExists").GetBoolean());
+                    Assert.True(doc.RootElement.GetProperty("binSumsExists").GetBoolean());
+                    Assert.Equal("do-not-delete", File.ReadAllText(sentinelFile));
+                }
+                finally
+                {
+                    DeleteDirectoryForce(tempRepo);
+                }
+        }
+
+        private static void DeleteDirectoryForce(string path)
+        {
+                if (!Directory.Exists(path))
+                {
+                    return;
+                }
+
+                foreach (var file in Directory.GetFiles(path, "*", SearchOption.AllDirectories))
+                {
+                    File.SetAttributes(file, FileAttributes.Normal);
+                }
+
+                Directory.Delete(path, recursive: true);
+        }
+
+        [Fact]
         public void ReleaseScriptsAndWorkflows_ContainValidPowerShellSyntax()
         {
             var repoRoot = GetAssemblyMetadata("AxisRepoRoot");

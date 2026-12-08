@@ -118,7 +118,12 @@ Equivalent GitHub CLI command:
 gh workflow run release.yml --ref main -f tag=1.0.0.0 -f draft=true -f prerelease=false
 ```
 
-> **Commit-mismatch guard:** When triggered via `workflow_dispatch`, if `refs/tags/<tag>` already exists in Git and points to a different commit than the checked-out workflow SHA, the workflow fails fast and refuses to overwrite existing release assets from a different commit.
+> **Commit-mismatch & existing-release guards:**
+> - When triggered via `workflow_dispatch`, if `refs/tags/<tag>` already exists in Git and points to a different commit than the checked-out workflow SHA, `Assert-AxisReleaseTagTarget` fails fast and refuses to overwrite release assets with a different commit.
+> - Before uploading assets to an existing release, `Publish-AxisGitHubRelease` inspects its current `draft` and `prerelease` state:
+>   - Dispatching `draft=true` against an already-published release is **rejected** before any assets are uploaded so live public assets are never silently overwritten.
+>   - Dispatching `draft=false` (or pushing `<tag>`) against an existing draft uploads refreshed assets first and then publishes the draft (`--draft=false`) with the requested `prerelease` state.
+>   - Re-running with `draft=false` against an existing published release refreshes its assets and reconciles its `prerelease` flag.
 
 ---
 
