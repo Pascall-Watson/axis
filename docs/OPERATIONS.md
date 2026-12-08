@@ -4,6 +4,8 @@
 
 This guide covers decoupled backend rollout, packaging (`Axis.msi`), and support for Pascall-Watson Axis. The pyRevit UI (`data.panel`) is hosted in `Pascall-Watson/spectrum`; this repository provides the versioned C# backend (`ExcelExporterImporter`) and per-machine `Axis.msi` installer.
 
+For automated GitHub Actions verification (`.github/workflows/ci.yml`), version tagging, WiX ICE pre-release checks, and publishing `Axis.msi` + `SHA256SUMS.txt` to GitHub Releases (`.github/workflows/release.yml`), see [docs/RELEASE.md](./RELEASE.md).
+
 ## Pilot rollout
 
 Use a conservative rollout sequence.

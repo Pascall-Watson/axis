@@ -21,9 +21,15 @@ $defaultsSourceFile = Join-Path $repoRoot "Defaults\ParametersSettings.xml"
 if ([string]::IsNullOrWhiteSpace($DependenciesRootBase)) {
     $DependenciesRootBase = Join-Path $repoRoot "dependencies"
 }
+elseif (-not [System.IO.Path]::IsPathRooted($DependenciesRootBase)) {
+    $DependenciesRootBase = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $DependenciesRootBase))
+}
 
 if ([string]::IsNullOrWhiteSpace($DecoupledOutputRoot)) {
     $DecoupledOutputRoot = Join-Path $repoRoot "staging\axis"
+}
+elseif (-not [System.IO.Path]::IsPathRooted($DecoupledOutputRoot)) {
+    $DecoupledOutputRoot = [System.IO.Path]::GetFullPath((Join-Path (Get-Location).Path $DecoupledOutputRoot))
 }
 
 if ([string]::IsNullOrWhiteSpace($BuildId)) {
