@@ -352,5 +352,6 @@ MigrationBackup/
 #Rider
 .idea/
 
-# Axis staging outputs
+# Axis staging and release package outputs
 /staging/
+/dist/

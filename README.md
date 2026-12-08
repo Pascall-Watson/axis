@@ -8,13 +8,17 @@ This repository (`Pascall-Watson/axis`) is the canonical home for the **C# backe
 
 | Path | Purpose |
 | --- | --- |
+| `.github/workflows/` | GitHub Actions CI (`ci.yml`) and Release (`release.yml`) workflows targeting `windows-latest` |
 | `ExcelExporterImporter/` | Versioned C# backend projects (`ExcelExporterImporter.2024`–`2027.csproj`) and WPF-free CLR interop facade |
-| `ExcelExporterImporter.Tests/` | xUnit tests covering configuration/path resolution, structured logging, CLR interop contract reflection, and staging/manifest scripts |
+| `ExcelExporterImporter.Tests/` | xUnit tests covering configuration/path resolution, structured logging, CLR interop contract reflection, and staging/manifest/release scripts |
 | `Defaults/ParametersSettings.xml` | Single hoisted default parameter-settings file staged once per installation |
 | `scripts/Build-PyRevitHybrid.ps1` | Builds Revit 2024–2027 backend assemblies, stages the decoupled payload under `staging\axis\`, and optionally builds `Axis.msi` |
+| `scripts/Build-AxisReleasePackage.ps1` | Builds, validates, and packages `dist\Axis.msi` + `dist\SHA256SUMS.txt` for CI dry-runs and GitHub Releases |
 | `scripts/AxisManifest.ps1` | Reads `InteropContractVersion` and emits UTF-8 (no-BOM) `manifest.json` |
+| `scripts/AxisRelease.ps1` | Tag/MSI version normalization, `SHA256SUMS.txt` generation, and staged-payload / MSI database validation helpers |
 | `installer/AxisMsi/` | WiX v4 per-machine x64 installer project (`Axis.wixproj`, `Axis.wxs`) |
 | `dependencies/<year>/` | Per-version `RevitAPI.dll` reference assemblies (`2024`–`2027`) |
+| `docs/RELEASE.md` | GitHub CI/CD, versioning, WiX ICE validation, and GitHub Release process guide |
 | `docs/OPERATIONS.md` | Pilot rollout, rollback, log collection, troubleshooting, and regression guide |
 
 ## Supported Revit Versions
@@ -36,7 +40,12 @@ Target frameworks are aligned with pyRevit 7:
 
 # Decoupled staging + per-machine WiX v4 MSI (installer\AxisMsi\bin\x64\Release\Axis.msi):
 ./scripts/Build-PyRevitHybrid.ps1 -Configuration Release -Version 1.0.0.0 -BuildMsi
+
+# Full verified release package (outputs dist\Axis.msi + dist\SHA256SUMS.txt and inspects MSI tables):
+./scripts/Build-AxisReleasePackage.ps1 -Tag 1.0.0.0 -Configuration Release -OutputDirectory dist
 ```
+
+See [docs/RELEASE.md](./docs/RELEASE.md) for the end-to-end GitHub Release workflow (tag push and `workflow_dispatch`), version numbering rules, and local WiX ICE validation gates.
 
 Build a single Revit version or point to a custom `RevitAPI.dll` directory:
 

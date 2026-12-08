@@ -334,6 +334,284 @@ namespace ExcelExporterImporter.Tests
             Assert.Equal(new[] { "Decoupled" }, allowedValues);
         }
 
+        [Fact]
+        public void ReleaseHelpers_ResolveTagFormatsAndRejectInvalidMsiVersions()
+        {
+            var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
+            var releaseHelpersPath = Path.Combine(repoRoot, "scripts", "AxisRelease.ps1");
+            Assert.True(File.Exists(releaseHelpersPath), $"Release helpers script not found at {releaseHelpersPath}");
+
+            var psCommand =
+                "$ErrorActionPreference = 'Stop'; " +
+                ". $env:AXIS_TEST_RELEASE_HELPERS; " +
+                "$m1 = Resolve-AxisReleaseMetadata -Tag '1.2.3.4' -BuildId 'gha-100'; " +
+                "$m2 = Resolve-AxisReleaseMetadata -Tag 'v2.1.0' -BuildId 'gha-101'; " +
+                "$m3 = Resolve-AxisReleaseMetadata -Tag '1.1.0.0-rc.1' -BuildId 'gha-102'; " +
+                "$invalidCases = @('', 'not-a-version', '01.0.0.0', '256.0.0.0', '1.256.0.0', '1.0.65536.0', '1.0.0.65536', '1.0.0-'); " +
+                "$rejected = @(); " +
+                "foreach ($bad in $invalidCases) { " +
+                "  try { $null = Resolve-AxisReleaseMetadata -Tag $bad -BuildId 'test'; $rejected += $false } " +
+                "  catch { $rejected += $true } " +
+                "}; " +
+                "@{ m1 = $m1; m2 = $m2; m3 = $m3; rejected = $rejected } | ConvertTo-Json -Depth 4 -Compress";
+
+            var (exitCode, stdout, stderr) = RunPowerShellCommand(
+                psCommand,
+                new Dictionary<string, string>
+                {
+                    ["AXIS_TEST_RELEASE_HELPERS"] = releaseHelpersPath,
+                });
+
+            Assert.True(exitCode == 0, $"Release metadata test failed (exit {exitCode}). stdout: {stdout} stderr: {stderr}");
+
+            using var doc = JsonDocument.Parse(stdout.Trim());
+            var m1 = doc.RootElement.GetProperty("m1");
+            Assert.Equal("1.2.3.4", m1.GetProperty("Tag").GetString());
+            Assert.Equal("1.2.3.4", m1.GetProperty("ReleaseVersion").GetString());
+            Assert.Equal("1.2.3.4", m1.GetProperty("MsiVersion").GetString());
+            Assert.False(m1.GetProperty("IsPrerelease").GetBoolean());
+
+            var m2 = doc.RootElement.GetProperty("m2");
+            Assert.Equal("v2.1.0", m2.GetProperty("Tag").GetString());
+            Assert.Equal("2.1.0", m2.GetProperty("ReleaseVersion").GetString());
+            Assert.Equal("2.1.0.0", m2.GetProperty("MsiVersion").GetString());
+            Assert.False(m2.GetProperty("IsPrerelease").GetBoolean());
+
+            var m3 = doc.RootElement.GetProperty("m3");
+            Assert.Equal("1.1.0.0-rc.1", m3.GetProperty("ReleaseVersion").GetString());
+            Assert.Equal("1.1.0.0", m3.GetProperty("MsiVersion").GetString());
+            Assert.True(m3.GetProperty("IsPrerelease").GetBoolean());
+
+            var rejected = doc.RootElement.GetProperty("rejected").EnumerateArray().Select(e => e.GetBoolean()).ToArray();
+            Assert.All(rejected, Assert.True);
+        }
+
+        [Fact]
+        public void ReleaseHelpers_WriteAndValidateSha256SumsAndRejectTampering()
+        {
+            var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
+            var releaseHelpersPath = Path.Combine(repoRoot, "scripts", "AxisRelease.ps1");
+            var tempDir = Path.Combine(Path.GetTempPath(), $"axis_release_sums_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempDir);
+
+            try
+            {
+                var msiPath = Path.Combine(tempDir, "Axis.msi");
+                File.WriteAllBytes(msiPath, new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0x01, 0x02, 0x03, 0x04 });
+
+                var psCommand =
+                    "$ErrorActionPreference = 'Stop'; " +
+                    ". $env:AXIS_TEST_RELEASE_HELPERS; " +
+                    "$sums = Write-Sha256Sums -OutputDirectory $env:AXIS_TEST_DIR -AssetPaths @($env:AXIS_TEST_MSI); " +
+                    "Test-AxisReleasePackage -MsiPath $env:AXIS_TEST_MSI -ChecksumsPath $sums -ExpectedVersion '1.0.0.0' -ExpectedBuildId 'gha-42' -SkipMsiDatabaseInspection; " +
+                    "[System.IO.File]::WriteAllBytes($env:AXIS_TEST_MSI, [byte[]]@(1, 2, 3)); " +
+                    "$tamperRejected = $false; " +
+                    "try { Test-AxisReleasePackage -MsiPath $env:AXIS_TEST_MSI -ChecksumsPath $sums -ExpectedVersion '1.0.0.0' -ExpectedBuildId 'gha-42' -SkipMsiDatabaseInspection } " +
+                    "catch { $tamperRejected = $true }; " +
+                    "@{ sumsPath = $sums; tamperRejected = $tamperRejected } | ConvertTo-Json -Compress";
+
+                var (exitCode, stdout, stderr) = RunPowerShellCommand(
+                    psCommand,
+                    new Dictionary<string, string>
+                    {
+                        ["AXIS_TEST_RELEASE_HELPERS"] = releaseHelpersPath,
+                        ["AXIS_TEST_DIR"] = tempDir,
+                        ["AXIS_TEST_MSI"] = msiPath,
+                    });
+
+                Assert.True(exitCode == 0, $"SHA256SUMS test failed (exit {exitCode}). stdout: {stdout} stderr: {stderr}");
+
+                var sumsPath = Path.Combine(tempDir, "SHA256SUMS.txt");
+                var rawSums = File.ReadAllBytes(sumsPath);
+                var hasBom = rawSums.Length >= 3 && rawSums[0] == 0xEF && rawSums[1] == 0xBB && rawSums[2] == 0xBF;
+                Assert.False(hasBom, "SHA256SUMS.txt must be UTF-8 without BOM.");
+                Assert.Matches(@"^[0-9a-f]{64}  Axis\.msi\n$", System.Text.Encoding.UTF8.GetString(rawSums));
+
+                using var doc = JsonDocument.Parse(stdout.Trim());
+                Assert.True(doc.RootElement.GetProperty("tamperRejected").GetBoolean());
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+
+        [Fact]
+        public void ReleaseHelpers_ValidateStagedPayloadAndRejectLeakedRevitApiOrDuplicateXml()
+        {
+            var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
+            var manifestHelpersPath = Path.Combine(repoRoot, "scripts", "AxisManifest.ps1");
+            var releaseHelpersPath = Path.Combine(repoRoot, "scripts", "AxisRelease.ps1");
+            var defaultsXmlSource = Path.Combine(repoRoot, "Defaults", "ParametersSettings.xml");
+            var tempDir = Path.Combine(Path.GetTempPath(), $"axis_staged_payload_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(Path.Combine(tempDir, "Defaults"));
+            File.Copy(defaultsXmlSource, Path.Combine(tempDir, "Defaults", "ParametersSettings.xml"));
+
+            foreach (var year in new[] { "2024", "2025", "2026", "2027" })
+            {
+                var binDir = Path.Combine(tempDir, "Bin", $"Revit{year}");
+                Directory.CreateDirectory(binDir);
+                File.WriteAllBytes(Path.Combine(binDir, $"ExcelExporterImporter.{year}.dll"), new byte[] { 0x4D, 0x5A });
+            }
+
+            try
+            {
+                var psCommand =
+                    "$ErrorActionPreference = 'Stop'; " +
+                    ". $env:AXIS_TEST_MANIFEST_HELPERS; " +
+                    ". $env:AXIS_TEST_RELEASE_HELPERS; " +
+                    "$null = Write-ManifestJson -RootDir $env:AXIS_TEST_STAGE -ManifestVersion '1.0.0.0' -ManifestBuildId 'gha-99' -ManifestInteropContractVersion '1.0' -ManifestInstallPath 'C:\\Program Files\\Pascall-Watson\\Axis' -SupportedVersions @('2024', '2025', '2026', '2027'); " +
+                    "Test-AxisStagedPayload -StagingRoot $env:AXIS_TEST_STAGE -ExpectedVersion '1.0.0.0' -ExpectedBuildId 'gha-99' -ExpectedInteropContractVersion '1.0'; " +
+                    "$leakedDll = Join-Path $env:AXIS_TEST_STAGE 'Bin\\Revit2025\\RevitAPI.dll'; " +
+                    "[System.IO.File]::WriteAllBytes($leakedDll, [byte[]]@(1)); " +
+                    "$leakRejected = $false; " +
+                    "try { Test-AxisStagedPayload -StagingRoot $env:AXIS_TEST_STAGE -ExpectedVersion '1.0.0.0' -ExpectedBuildId 'gha-99' -ExpectedInteropContractVersion '1.0' } catch { $leakRejected = $true }; " +
+                    "Remove-Item -LiteralPath $leakedDll -Force; " +
+                    "$dupXml = Join-Path $env:AXIS_TEST_STAGE 'Bin\\Revit2024\\ParametersSettings.xml'; " +
+                    "[System.IO.File]::WriteAllText($dupXml, '<x/>'); " +
+                    "$dupRejected = $false; " +
+                    "try { Test-AxisStagedPayload -StagingRoot $env:AXIS_TEST_STAGE -ExpectedVersion '1.0.0.0' -ExpectedBuildId 'gha-99' -ExpectedInteropContractVersion '1.0' } catch { $dupRejected = $true }; " +
+                    "@{ leakRejected = $leakRejected; dupRejected = $dupRejected } | ConvertTo-Json -Compress";
+
+                var (exitCode, stdout, stderr) = RunPowerShellCommand(
+                    psCommand,
+                    new Dictionary<string, string>
+                    {
+                        ["AXIS_TEST_MANIFEST_HELPERS"] = manifestHelpersPath,
+                        ["AXIS_TEST_RELEASE_HELPERS"] = releaseHelpersPath,
+                        ["AXIS_TEST_STAGE"] = tempDir,
+                    });
+
+                Assert.True(exitCode == 0, $"Staged payload validation test failed (exit {exitCode}). stdout: {stdout} stderr: {stderr}");
+
+                using var doc = JsonDocument.Parse(stdout.Trim());
+                Assert.True(doc.RootElement.GetProperty("leakRejected").GetBoolean());
+                Assert.True(doc.RootElement.GetProperty("dupRejected").GetBoolean());
+            }
+            finally
+            {
+                if (Directory.Exists(tempDir))
+                {
+                    Directory.Delete(tempDir, recursive: true);
+                }
+            }
+        }
+
+        [Fact]
+        public void ReleaseScriptsAndWorkflows_ContainValidPowerShellSyntax()
+        {
+            var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
+            var scriptsToParse = new[]
+            {
+                Path.Combine(repoRoot, "scripts", "AxisManifest.ps1"),
+                Path.Combine(repoRoot, "scripts", "AxisRelease.ps1"),
+                Path.Combine(repoRoot, "scripts", "Build-PyRevitHybrid.ps1"),
+                Path.Combine(repoRoot, "scripts", "Build-AxisReleasePackage.ps1"),
+            };
+
+            foreach (var scriptPath in scriptsToParse)
+            {
+                Assert.True(File.Exists(scriptPath), $"Expected PowerShell script not found at {scriptPath}");
+            }
+
+            var workflowFiles = new[]
+            {
+                Path.Combine(repoRoot, ".github", "workflows", "ci.yml"),
+                Path.Combine(repoRoot, ".github", "workflows", "release.yml"),
+            };
+
+            var extractedRunBlocks = new List<(string WorkflowFile, int BlockIndex, string Script)>();
+            foreach (var workflowPath in workflowFiles)
+            {
+                Assert.True(File.Exists(workflowPath), $"Expected GitHub workflow not found at {workflowPath}");
+                var content = File.ReadAllText(workflowPath);
+                Assert.Contains("runs-on: windows-latest", content);
+                Assert.Contains("Axis.msi", content);
+                Assert.Contains("SHA256SUMS.txt", content);
+
+                var lines = content.Replace("\r\n", "\n").Split('\n');
+                for (var i = 0; i < lines.Length; i++)
+                {
+                    var trimmed = lines[i].TrimStart(' ');
+                    if (!trimmed.Equals("run: |", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var runIndent = lines[i].Length - trimmed.Length;
+                    var blockLines = new List<string>();
+                    for (var j = i + 1; j < lines.Length; j++)
+                    {
+                        var candidate = lines[j];
+                        if (string.IsNullOrWhiteSpace(candidate))
+                        {
+                            blockLines.Add(string.Empty);
+                            continue;
+                        }
+
+                        var candidateIndent = candidate.Length - candidate.TrimStart(' ').Length;
+                        if (candidateIndent <= runIndent)
+                        {
+                            i = j - 1;
+                            break;
+                        }
+
+                        blockLines.Add(candidate.Substring(Math.Min(candidate.Length, runIndent + 2)));
+                        if (j == lines.Length - 1)
+                        {
+                            i = j;
+                        }
+                    }
+
+                    extractedRunBlocks.Add((Path.GetFileName(workflowPath), extractedRunBlocks.Count + 1, string.Join("\n", blockLines)));
+                }
+            }
+
+            Assert.True(extractedRunBlocks.Count >= 6, $"Expected at least 6 PowerShell run blocks across workflows, found {extractedRunBlocks.Count}.");
+
+            var tempBlocksDir = Path.Combine(Path.GetTempPath(), $"axis_wf_blocks_{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tempBlocksDir);
+            try
+            {
+                var allPsFiles = new List<string>(scriptsToParse);
+                foreach (var (workflowFile, blockIndex, script) in extractedRunBlocks)
+                {
+                    var blockPath = Path.Combine(tempBlocksDir, $"{workflowFile}.block{blockIndex}.ps1");
+                    File.WriteAllText(blockPath, script);
+                    allPsFiles.Add(blockPath);
+                }
+
+                var psCommand =
+                    "$ErrorActionPreference = 'Stop'; " +
+                    "$files = $env:AXIS_TEST_PS_FILES -split ';'; " +
+                    "foreach ($f in $files) { " +
+                    "  $t = $null; $e = $null; " +
+                    "  $null = [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$t, [ref]$e); " +
+                    "  if ($e.Count -gt 0) { throw \"Syntax error in ${f}: $($e | Out-String)\" } " +
+                    "}; " +
+                    "@{ parsedFiles = $files.Count } | ConvertTo-Json -Compress";
+
+                var (exitCode, stdout, stderr) = RunPowerShellCommand(
+                    psCommand,
+                    new Dictionary<string, string>
+                    {
+                        ["AXIS_TEST_PS_FILES"] = string.Join(";", allPsFiles),
+                    });
+
+                Assert.True(exitCode == 0, $"Workflow/script PowerShell AST parse failed (exit {exitCode}). stdout: {stdout} stderr: {stderr}");
+            }
+            finally
+            {
+                if (Directory.Exists(tempBlocksDir))
+                {
+                    Directory.Delete(tempBlocksDir, recursive: true);
+                }
+            }
+        }
+
         private static MetadataLoadContext CreateMetadataLoadContext(out Assembly targetAssembly)
         {
             var repoRoot = GetAssemblyMetadata("AxisRepoRoot");
